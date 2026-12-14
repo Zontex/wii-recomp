@@ -31,8 +31,13 @@ void attachment_fill(int device, const PlayerState *player, uint8_t *out, uint32
 void board_read(uint32_t address, uint8_t *out, uint32_t bytes) {}
 void board_write(uint32_t address, const uint8_t *data, uint32_t bytes) {}
 void board_fill(uint8_t *out, uint32_t bytes) {}
-void camera_read(int device, uint32_t address, uint8_t *out, uint32_t bytes) {}
-void camera_write(int device, uint32_t address, const uint8_t *data, uint32_t bytes) {}
+static uint8_t camera_registers[256];  // A stand-in camera that keeps what's written.
+void camera_read(int device, uint32_t address, uint8_t *out, uint32_t bytes) {
+  for (uint32_t i = 0; i < bytes; i++) out[i] = camera_registers[(address + i) & 0xff];
+}
+void camera_write(int device, uint32_t address, const uint8_t *data, uint32_t bytes) {
+  for (uint32_t i = 0; i < bytes; i++) camera_registers[(address + i) & 0xff] = data[i];
+}
 void camera_fill(int device, float x, float y, uint8_t *out, uint32_t bytes) {}
 uint64_t time_base(void) { return 0; }
 void link_backend_start(int mode) {}
@@ -259,6 +264,33 @@ int main(void) {
   wii_remote_output(0, sound, sizeof sound);
   CHECK_EQ(speaker_waiting(0), 40);
   CHECK(!collect(0x82));
+
+  // Reads and writes while the remote rumbles: the rumble bit rides in the address's first
+  // byte. The camera takes a register written that way and gives it back, and the remote's
+  // own memory answers a read as it does with the rumble off.
+  const uint8_t camera_write[22] = {0x16, 0x05, 0xb0, 0x00, 0x30, 1, 0x08};
+  wii_remote_output(0, camera_write, sizeof camera_write);
+  CHECK(collect(0x82));
+  CHECK_EQ(rd8(EVENT + 9), 0x22);
+  CHECK_EQ(rd8(EVENT + 13), 0);  // No error.
+  const uint8_t camera_read[] = {0x17, 0x05, 0xb0, 0x00, 0x30, 0x00, 0x01};
+  wii_remote_output(0, camera_read, sizeof camera_read);
+  CHECK(collect(0x82));
+  CHECK_EQ(rd8(EVENT + 9), 0x21);
+  CHECK_EQ(rd8(EVENT + 12) & 0xf, 0);  // No error.
+  CHECK_EQ(rd8(EVENT + 15), 0x08);
+  uint8_t calibration[2][10];
+  for (int rumbling = 0; rumbling < 2; rumbling++) {
+    const uint8_t read[] = {0x17, (uint8_t)rumbling, 0x00, 0x00, 0x16, 0x00, 10};
+    wii_remote_output(0, read, sizeof read);
+    CHECK(collect(0x82));
+    CHECK_EQ(rd8(EVENT + 9), 0x21);
+    CHECK_EQ(rd8(EVENT + 12) & 0xf, 0);
+    memcpy(calibration[rumbling], host(EVENT + 15), 10);
+  }
+  CHECK(!memcmp(calibration[0], calibration[1], 10));
+  const uint8_t stop_rumble[] = {0x10, 0x00};
+  wii_remote_output(0, stop_rumble, sizeof stop_rumble);
 
   // The console closes interrupt: the same channel numbers come back, and reports stop.
   const uint8_t closing[] = {0x41, 0, 0x71, 0};
