@@ -14,6 +14,7 @@
 #include "debug.h"
 #include "gaps.h"
 #include "hardware.h"
+#include "wii_speaker.h"
 
 #define TIME_BASE_HZ 60750000ull
 #define BLOCK_BYTES 32u
@@ -187,6 +188,7 @@ static void play_block(void) {
       audio_dma_interrupt();
     }
   }
+  speaker_mix(samples, BLOCK_SAMPLES);  // A simulated Wii Remote's speaker, heard beside the TV.
   push_samples(samples, BLOCK_SAMPLES);
   if (wave) save_samples(samples, BLOCK_SAMPLES);
 }

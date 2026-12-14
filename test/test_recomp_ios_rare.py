@@ -44,23 +44,23 @@ class RareRequests(unittest.TestCase):
         self.assertEqual((saves / "title/b").read_bytes(), b"yes!")
 
     def test_bluetooth_rare_commands_and_channels(self):
-        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "wii_motionplus.c", "remote_link.c", "gaps.c"]
+        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "wii_speaker.c", "wii_motionplus.c", "remote_link.c", "gaps.c"]
         result = self.build_and_run([HERE / "c/test_bluetooth_rare.c"] + [RUNTIME / name for name in sources])
         self.assertIn("gap: ctl.sdp_queries 0x1", result.stderr)  # Refused service discovery is reported.
 
     def test_real_devices_through_the_link(self):
-        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "wii_motionplus.c", "remote_link.c", "gaps.c"]
+        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "wii_speaker.c", "wii_motionplus.c", "remote_link.c", "gaps.c"]
         result = self.build_and_run([HERE / "c/test_remote_link.c"] + [RUNTIME / name for name in sources], self.folder / "remotes.txt")
         self.assertIn("remotes: the board 00:23:31:00:00:09 is player 5", result.stderr)
         self.assertIn("00:23:31:00:00:09 4", (self.folder / "remotes.txt").read_text())  # Its slot is remembered.
 
     def test_loopback_devices_through_the_chip(self):
-        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "remote_link.c", "remote_link_loopback.c", "wii_attachment.c",
+        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "wii_speaker.c", "remote_link.c", "remote_link_loopback.c", "wii_attachment.c",
                    "wii_attachment_key.c", "wii_board.c", "wii_camera.c", "wii_motionplus.c", "input.c", "gaps.c"]
         self.build_and_run([HERE / "c/test_loopback_chip.c"] + [RUNTIME / name for name in sources], self.folder / "remotes.txt")
 
     def test_four_players_through_the_chip(self):
-        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "remote_link.c", "wii_attachment.c", "wii_attachment_key.c",
+        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "wii_speaker.c", "remote_link.c", "wii_attachment.c", "wii_attachment_key.c",
                    "wii_board.c", "wii_camera.c", "wii_motionplus.c", "input.c", "gaps.c"]
         self.build_and_run([HERE / "c/test_players_chip.c"] + [RUNTIME / name for name in sources])
 
@@ -93,7 +93,7 @@ class RareRequests(unittest.TestCase):
         self.assertIn("control: there's no virtual controller 1", result.stderr)
 
     def test_motionplus_through_the_chip(self):
-        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "wii_motionplus.c", "remote_link.c", "wii_attachment.c",
+        sources = ["bluetooth.c", "bluetooth_channels.c", "wii_remote.c", "wii_speaker.c", "wii_motionplus.c", "remote_link.c", "wii_attachment.c",
                    "wii_attachment_key.c", "wii_board.c", "wii_camera.c", "input.c", "gaps.c"]
         result = self.build_and_run([HERE / "c/test_motionplus.c"] + [RUNTIME / name for name in sources])
         # The calibration's check is zlib's CRC-32 of both blocks, less their check bytes.

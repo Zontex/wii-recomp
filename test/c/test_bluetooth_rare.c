@@ -9,6 +9,7 @@
 #include "input.h"
 #include "title.h"
 #include "wii_remote.h"
+#include "wii_speaker.h"
 
 const Title *title = &(Title){.virtual_bluetooth = 1};
 uint32_t hw_read(uint32_t a, int n) { return 0; }
@@ -240,6 +241,24 @@ int main(void) {
   CHECK_EQ(rd8(EVENT + 9), 0x3d);
   CHECK_EQ(rd8(EVENT + 10), 0x40);
   CHECK_EQ(rd8(EVENT + 30), 0x54);
+
+  // The speaker, set up as a game does: on and muted, its registers written (this one with
+  // the rumble bit set), unmuted, then sound, which isn't answered.
+  const uint8_t speaker_on[] = {0x14, 0x04}, mute[] = {0x19, 0x04}, unmute[] = {0x19, 0x00};
+  wii_remote_output(0, speaker_on, sizeof speaker_on);
+  wii_remote_output(0, mute, sizeof mute);
+  const uint8_t setup[22] = {0x16, 0x05, 0xa2, 0x00, 0x01, 7, 0x00, 0x00, 0xd0, 0x07, 0x40};
+  wii_remote_output(0, setup, sizeof setup);
+  CHECK(collect(0x82));
+  CHECK_EQ(rd8(EVENT + 9), 0x22);
+  CHECK_EQ(rd8(EVENT + 12), 0x16);
+  CHECK_EQ(rd8(EVENT + 13), 0);  // No error.
+  CHECK_EQ(speaker_rate(0), 3000);
+  wii_remote_output(0, unmute, sizeof unmute);
+  const uint8_t sound[22] = {0x18, 20 << 3};
+  wii_remote_output(0, sound, sizeof sound);
+  CHECK_EQ(speaker_waiting(0), 40);
+  CHECK(!collect(0x82));
 
   // The console closes interrupt: the same channel numbers come back, and reports stop.
   const uint8_t closing[] = {0x41, 0, 0x71, 0};

@@ -14,14 +14,15 @@
 #include "wii_camera.h"
 #include "wii_motionplus.h"
 #include "wii_remote.h"
+#include "wii_speaker.h"
 
 enum {
   OUTPUT_RUMBLE = 0x10, OUTPUT_LEDS = 0x11, OUTPUT_DATA_MODE = 0x12, OUTPUT_CAMERA_CLOCK = 0x13, OUTPUT_SPEAKER = 0x14, OUTPUT_STATUS = 0x15, OUTPUT_WRITE = 0x16, OUTPUT_READ = 0x17,
   OUTPUT_SPEAKER_SAMPLES = 0x18, OUTPUT_SPEAKER_MUTE = 0x19, OUTPUT_CAMERA = 0x1a,
   REPORT_STATUS = 0x20, REPORT_MEMORY = 0x21, REPORT_ACK = 0x22, REPORT_BYTES = 22, MEMORY_PIECE = 16, MEMORY_HEADER = 6,
-  ADDRESS_SPACE_SHIFT = 24, ATTACHMENT_SPACE = 0x04a4, MOTIONPLUS_SPACE = 0x04a6, CAMERA_SPACE = 0x04b0, WRITE_NO_DEVICE = 7, READ_NO_DEVICE = 7, ACK_WANTED = 2, CONTINUOUS = 4,
+  ADDRESS_SPACE_SHIFT = 24, SPEAKER_SPACE = 0x04a2, ATTACHMENT_SPACE = 0x04a4, MOTIONPLUS_SPACE = 0x04a6, CAMERA_SPACE = 0x04b0, WRITE_NO_DEVICE = 7, READ_NO_DEVICE = 7, ACK_WANTED = 2, CONTINUOUS = 4,
   STATUS_BATTERY_LOW = 1, STATUS_ATTACHMENT = 2, STATUS_SPEAKER = 4, STATUS_CAMERA = 8, SWITCH_ON = 4, RUMBLE_ON = 1,
-  BATTERY_FULL = 0xc8, CALIBRATION_START = 0x16, CALIBRATION_COPY = 0x20, REPORT_TICKS = 607500,  // 100 a second.
+  BATTERY_FULL = 0xc8, CALIBRATION_START = 0x16, CALIBRATION_COPY = 0x20, REPORT_TICKS = 303750,  // 200 a second.
   ACCEL_ZERO_G = 0x80 << 2, ACCEL_ONE_G = 0x9a << 2,  // As the calibration in its memory says: Dolphin's WiimoteEmu.h.
 };
 static const float BATTERY_LOW = 0.1f;
@@ -239,6 +240,7 @@ void wii_remote_simulated_connected(int device) {
   remotes[device].mode = 0;
   remotes[device].lights = 0;
   remotes[device].rumble = 0;
+  speaker_reset(device);
   follow_plug(device, 1);
   tell_outputs(device);
   report_status(device);
@@ -272,6 +274,8 @@ void wii_remote_simulated_output(int device, const uint8_t *data, uint32_t bytes
       answered = wire_write(device, address >> 16 == MOTIONPLUS_SPACE, address & 0xffff, data + 6, bytes_written);
     } else if (address >> 16 == CAMERA_SPACE && !is_board(device)) {
       camera_write(device, address & 0xffff, data + 6, bytes_written);
+    } else if ((address >> 16 & ~(RUMBLE_ON << 8)) == SPEAKER_SPACE && !is_board(device)) {
+      speaker_write(device, address & 0xffff, data + 6, bytes_written);  // The first byte carries the rumble switch too.
     }
     acknowledge_with(device, report, answered ? 0 : WRITE_NO_DEVICE);
   } else if (report == OUTPUT_LEDS || report == OUTPUT_RUMBLE) {
@@ -283,20 +287,24 @@ void wii_remote_simulated_output(int device, const uint8_t *data, uint32_t bytes
   } else if (report == OUTPUT_CAMERA_CLOCK || report == OUTPUT_SPEAKER || report == OUTPUT_SPEAKER_MUTE || report == OUTPUT_CAMERA) {
     if (report == OUTPUT_CAMERA_CLOCK) remotes[device].camera_on = (data[1] & SWITCH_ON) != 0;
     else if (report == OUTPUT_SPEAKER) remotes[device].speaker_on = (data[1] & SWITCH_ON) != 0;
-    if (report == OUTPUT_SPEAKER && remotes[device].speaker_on) gap_hit("ctl.0x14_speaker_enable", data[1]);  // Its sound isn't played.
+    if (report == OUTPUT_SPEAKER) speaker_switch(device, remotes[device].speaker_on);
+    if (report == OUTPUT_SPEAKER_MUTE) speaker_mute(device, (data[1] & SWITCH_ON) != 0);
     if (data[1] & ACK_WANTED) acknowledge(device, report);
   } else if (report == OUTPUT_SPEAKER_SAMPLES) {
-    // A real remote doesn't answer speaker data, as Dolphin's EmuSubroutines.cpp notes, and
-    // the game's library takes any answer as the one to its last command.
-    gap_hit("ctl.0x18_speaker_data", 0);
+    // Played through the computer (wii_speaker.c). A real remote doesn't answer speaker
+    // data, as Dolphin's EmuSubroutines.cpp notes, and the game's library takes any answer
+    // as the one to its last command.
+    speaker_data(device, data, bytes);
   } else {
     gap_hit("ctl.unknown_output_report", report);  // Dolphin stops at these.
   }
 }
 
-// Sends a device's current state as often as a real one does. Out of continuous mode,
-// only when something in the report changed, such as a button, where it points, or the
-// weight on the board.
+// Sends a device's current state as often as a real one does: every 5 ms, the sniff
+// interval the game asks for. The game's library grades the link by how many arrive, and
+// at half the rate it judges it too weak to stream sound to the speaker. Out of
+// continuous mode, only when something in the report changed, such as a button, where it
+// points, or the weight on the board.
 void wii_remote_simulated_update(int device, uint64_t now) {
   follow_plug(device, 0);
   const Mode *mode = remotes[device].mode;

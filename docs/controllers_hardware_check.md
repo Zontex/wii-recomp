@@ -57,7 +57,7 @@ Pair the same controllers in System Settings > Bluetooth, and allow Input Monito
   - Pair with `sudo recomp/tools/remotes_setup.sh pair` after pressing SYNC. The log says `remotes: remote <address> is player N` when one connects through HID.
   - With a Switch controller connected at the same time, both work: a Pro Controller as player 1 and a real remote as player 2, say.
   - Hanging up from the game puts the remote to sleep; a button wakes it.
-  - Check the report rate: about 100 a second, with `WII_RECOMP_BLUETOOTH_LOG=1`.
+  - Check the report rate: about 200 a second (the game asks for a report every 5 ms), with `WII_RECOMP_BLUETOOTH_LOG=1`.
   - The board takes player 5's slot.
   - Remotes stay connected across the Wii Menu handing over to a disc.
 - **A real Nunchuk on a real remote**, through Wii Fit's menus.

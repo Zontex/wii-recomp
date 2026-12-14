@@ -123,6 +123,9 @@ class Runtime(unittest.TestCase):
     def test_camera_dots_and_formats(self):
         self.build_and_run([HERE / "c/test_camera.c"])
 
+    def test_speaker_decodes_and_mixes(self):
+        self.build_and_run([HERE / "c/test_speaker.c"])
+
     def test_board_calibration_and_readings(self):
         self.build_and_run([HERE / "c/test_board.c"])
 
