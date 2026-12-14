@@ -28,8 +28,8 @@ Statuses:
 | 5. Hardware blocks | 39 | 9 | 4 | 0 | 5 | 11 | 68 |
 | 6. Audio microcodes | 21 | 2 | 12 | 0 | 5 | 1 | 41 |
 | 7. IOS | 36 | 18 | 2 | 0 | 8 | 5 | 69 |
-| 8. Controllers | 50 | 8 | 3 | 0 | 6 | 2 | 69 |
-| **All** | **386** | **109** | **31** | **4** | **41** | **48** | **619** |
+| 8. Controllers | 54 | 7 | 0 | 0 | 6 | 2 | 69 |
+| **All** | **390** | **108** | **28** | **4** | **41** | **48** | **619** |
 
 ## Biggest gaps
 
@@ -42,11 +42,10 @@ Ordered by how likely a real game is to hit them.
 5. **Self-modifying code** (`cpu.self_modifying_code_icbi`). `icbi` is a no-op, so translated code is never replaced.
 6. **Video interface registers are only stored** (`hw.*` in VI). No beam position, interlace, PAL or 480p modes.
 7. **No GameCube controllers for Wii games** (`hw.gc_controller_wheel_keyboard_dance_mat`). Every port answers that nothing is plugged in. A GameCube game, in GameCube mode, has one in port 1.
-8. **No remote speaker** (`ctl.speaker`, `audio.axwii_wii_remote_speaker_output`). Covered by the controllers stage of `ROADMAP.md`.
-9. **Floating-point status flags aren't worked out from arithmetic** (`cpu.status_flags_fprf_fr_fi_fx_and_others`). Only the game's own writes change them.
-10. **No guest exceptions or memory mapping** (`cpu.program_trap_illegal`, `cpu.dsi_isi`, `cpu.game_defined_bat_maps`, `cpu.page_tables_segment_registers`).
-11. **Copy filters are partly followed** (`pixel.copy_*`, `pixel.gamma_on_xfb_copy_1_0_1_7_2_2`). Copies in memory follow the vertical filter, its clamps, gamma and YUV, but the card's copy drawn as a texture has none of them, and Y scale, anti-aliasing and field copies are missing.
-12. **The bounding box needs Vulkan** (`pixel.bounding_box`). OpenGL has no shaders that write memory, so it keeps the values the game set.
+8. **Floating-point status flags aren't worked out from arithmetic** (`cpu.status_flags_fprf_fr_fi_fx_and_others`). Only the game's own writes change them.
+9. **No guest exceptions or memory mapping** (`cpu.program_trap_illegal`, `cpu.dsi_isi`, `cpu.game_defined_bat_maps`, `cpu.page_tables_segment_registers`).
+10. **Copy filters are partly followed** (`pixel.copy_*`, `pixel.gamma_on_xfb_copy_1_0_1_7_2_2`). Copies in memory follow the vertical filter, its clamps, gamma and YUV, but the card's copy drawn as a texture has none of them, and Y scale, anti-aliasing and field copies are missing.
+11. **The bounding box needs Vulkan** (`pixel.bounding_box`). OpenGL has no shaders that write memory, so it keeps the values the game set.
 
 ## Regressions
 
@@ -838,12 +837,12 @@ The game's program is recognised by a checksum of its code, as Dolphin does, and
 | `ctl.0x11_leds` | 0x11 LEDs | done | `runtime/wii_remote.c` | Shown in status reports, and the player's to show (`input_outputs`). |
 | `ctl.0x12_data_mode` | 0x12 data mode | done | `runtime/wii_remote.c:95` |  |
 | `ctl.0x13_0x1a_ir_enable` | 0x13, 0x1A IR enable | partial | `runtime/wii_remote.c:152` | 0x13 switches the camera flag in status reports, which WPAD checks before keeping the pointer on. 0x1A is a bare acknowledgement. The camera works from its register writes. |
-| `ctl.0x14_speaker_enable` | 0x14 speaker enable | missing | `runtime/wii_remote.c:154` | Status reports carry the speaker flag, but no sound is played. Reported when switched on. |
+| `ctl.0x14_speaker_enable` | 0x14 speaker enable | done | `runtime/wii_remote.c` (`wii_remote_simulated_output`), `runtime/wii_speaker.c` | Status reports carry the speaker flag. Switching it off drops the sound still waiting to play. |
 | `ctl.0x15_status_request` | 0x15 status request | done | `runtime/wii_remote.c:101` |  |
-| `ctl.0x16_write_memory` | 0x16 write memory | partial | `runtime/wii_remote.c:105` | Attachment space only. EEPROM, speaker and camera writes dropped. |
+| `ctl.0x16_write_memory` | 0x16 write memory | partial | `runtime/wii_remote.c` (`wii_remote_simulated_output`) | The attachment's, the camera's and the speaker's registers. EEPROM writes are dropped. |
 | `ctl.0x17_read_memory` | 0x17 read memory | partial | `runtime/wii_remote.c:103`, `:53`, `:65` | Calibration and attachment. Mii block reads zero. |
-| `ctl.0x18_speaker_data` | 0x18 speaker data | missing | `runtime/wii_remote.c` (`wii_remote_simulated_output`) | Not played. Not answered either, as a real remote doesn't, following Dolphin's EmuSubroutines.cpp. |
-| `ctl.0x19_speaker_mute` | 0x19 speaker mute | partial | `runtime/wii_remote.c` (`wii_remote_simulated_output`) | Answered only when the game asks, as Dolphin's EmuSubroutines.cpp does. Nothing to mute, as the speaker doesn't play. |
+| `ctl.0x18_speaker_data` | 0x18 speaker data | done | `runtime/wii_remote.c` (`wii_remote_simulated_output`), `runtime/wii_speaker.c` (`speaker_data`) | Up to 20 bytes a report, played as `ctl.speaker` says. Not answered, as a real remote doesn't, following Dolphin's EmuSubroutines.cpp. |
+| `ctl.0x19_speaker_mute` | 0x19 speaker mute | done | `runtime/wii_remote.c` (`wii_remote_simulated_output`), `runtime/wii_speaker.c` | Muted, the speaker ignores sound and drops what was waiting. Answered only when the game asks, as Dolphin's EmuSubroutines.cpp does. |
 | `ctl.unknown_output_report` | An output report a remote doesn't have | on demand | `runtime/wii_remote.c` (`wii_remote_simulated_output`) | Reported and not answered. Dolphin stops at one. |
 | `ctl.0x20_status` | 0x20 status | done | `runtime/wii_remote.c` (`report_status`) | Attachment, speaker, camera, lights and the low-battery flag; the battery from the player's controller, full by default. Sent unasked when an attachment goes in or out. |
 | `ctl.0x21_read_reply` | 0x21 read reply | done | `runtime/wii_remote.c:65` |  |
@@ -858,7 +857,7 @@ The game's program is recognised by a checksum of its code, as Dolphin does, and
 | `ctl.0x37_core_motion_ir_10_attachment_6` | 0x37 core, motion, IR 10, attachment 6 | done | `runtime/wii_remote.c`, `runtime/wii_camera.c` | IR from the camera. |
 | `ctl.0x3d_attachment_21` | 0x3D attachment 21 | done | `runtime/wii_remote.c:31` | 21 attachment bytes and no buttons. |
 | `ctl.0x3e_0x3f_interleaved` | 0x3E, 0x3F interleaved | on demand | `runtime/wii_remote.c:121` | Needs the camera's full mode. Reported when asked for. |
-| `ctl.report_timing` | Report timing | done | `runtime/wii_remote.c:13`, `:117` | 100 a second. |
+| `ctl.report_timing` | Report timing | done | `runtime/wii_remote.c` (`wii_remote_simulated_update`) | 200 a second, every 5 ms: the sniff interval the game asks for. The game's library grades the link by how many arrive: at 100 a second it judges the link weak and sends no speaker sound. |
 
 ### Remote parts and attachments
 
@@ -867,7 +866,7 @@ The game's program is recognised by a checksum of its code, as Dolphin does, and
 | `ctl.buttons` | Buttons | done | `runtime/wii_remote.c:30` |  |
 | `ctl.accelerometer` | Accelerometer | done | `runtime/wii_remote.c` (`wii_remote_accel_bytes`), `runtime/input.c` | Ten bits an axis against the calibration in the remote's memory. Still and flat until a controller or the pipe moves it (`accel`, `shake`). |
 | `ctl.ir_camera` | IR camera | done | `runtime/wii_camera.c` | Basic and extended modes from the player's pointer, turned with the remote's roll. One camera a remote. 0xFF when off. Full mode is the 0x3E/0x3F row. |
-| `ctl.speaker` | Speaker | missing |  |  |
+| `ctl.speaker` | Speaker | done | `runtime/wii_speaker.c`, `runtime/audio.c` (`play_block`) | A simulated remote's speaker plays through the computer, mixed into the console's sound, centred: 4-bit Yamaha ADPCM or 8-bit PCM at the rate and volume the game sets in its registers, stretched to 32 kHz. A sound starts once 20 ms of it is waiting, or once the game has gone quiet for as long. `WII_RECOMP_SPEAKER=off` keeps it silent. A real remote plays the game's sound itself. Any other format is reported. Heard in Mario Kart Wii: the HOME Menu's volume test, 4-bit ADPCM at 3000 Hz. |
 | `ctl.eeprom` | EEPROM | partial | `runtime/wii_remote.c:53` | Calibration only. Mii storage missing. |
 | `ctl.several_remotes` | Several remotes | done | `runtime/bluetooth.c` (`simulated_here`), `runtime/input.c` | Four remotes and the board. A simulated remote is there while its player is connected, and calls the console when they join; each has its own attachment and key (`runtime/wii_attachment.c`). |
 | `ctl.attachment_wire_protocol` | Attachment wire protocol | done | `runtime/wii_attachment.c:58-72` |  |

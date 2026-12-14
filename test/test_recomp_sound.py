@@ -241,7 +241,7 @@ class SoundRecordings(unittest.TestCase):
         """The same interrupts and mails at the same times, muted or not: only the output
         device is left out."""
         program = Path(self.folder.name) / "mute_timing"
-        sources = ["audio.c", "ax.c", "zelda.c", "dsp_lle.c", "dsp_lle_ops.c", "dsp_accelerator.c"]
+        sources = ["audio.c", "wii_speaker.c", "ax.c", "zelda.c", "dsp_lle.c", "dsp_lle_ops.c", "dsp_accelerator.c"]
         subprocess.run(["clang", str(HERE / "c/test_mute_timing.c"), *(str(RUNTIME / name) for name in sources), *FLAGS,
                         "-o", str(program)], check=True, capture_output=True, text=True)
         runs = []

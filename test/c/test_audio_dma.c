@@ -2,6 +2,7 @@
 // from the start address, turns right-first big-endian samples into left and right,
 // counts its blocks down, starts over and interrupts, and plays silence while off.
 #include "../../recomp/runtime/audio.c"
+#include "../../recomp/runtime/wii_speaker.c"
 #include "../harness.h"
 
 static uint64_t now_ticks = 1000000;

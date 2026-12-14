@@ -25,7 +25,7 @@ python3 recomp/tools/prepare_console.py wii/nand console --menu recomp/build-men
 cp game.wrd console/drive/ && recomp/build/wii-recomp --console console
 ```
 
-A game built with `emit.py --virtual-bluetooth` reads the simulated Wii Remotes and Balance Board through its own Bluetooth code. Each remote has a Nunchuk plugged in unless the settings say otherwise. A game that sees a Classic Controller, such as Wii Fit Plus, may turn its pointer off and wait for Classic Controller buttons, so plug one in only for games played with it.
+A game built with `emit.py --virtual-bluetooth` reads the simulated Wii Remotes and Balance Board through its own Bluetooth code. Each remote has a Nunchuk plugged in unless the settings say otherwise. A game that sees a Classic Controller, such as Wii Fit Plus, may turn its pointer off and wait for Classic Controller buttons, so plug one in only for games played with it. A simulated remote's speaker plays through the computer, mixed in with the game's sound.
 
 ### Controller settings
 
@@ -86,7 +86,7 @@ On the same `--virtual-bluetooth` builds, real remotes and a real board pass the
 | `simulated` | The simulated ones only. |
 | `loopback` | The simulated ones, run behind the link on a thread of their own as though they were real. This tests the whole real-device path with no radio. |
 
-The board always takes the fifth slot, where games look for it. Each remote keeps its player number between runs, by address, in `remotes.txt` beside the program (in the console folder with `--console`). When a game hangs up on a remote, the remote turns off, and any button brings it back, as on a Wii. `WII_RECOMP_SPEAKER=off` keeps speaker sound from the remote and passes only its rumble.
+The board always takes the fifth slot, where games look for it. Each remote keeps its player number between runs, by address, in `remotes.txt` beside the program (in the console folder with `--console`). When a game hangs up on a remote, the remote turns off, and any button brings it back, as on a Wii. `WII_RECOMP_SPEAKER=off` keeps the speaker silent: a real remote gets only its rumble, and a simulated one's sound isn't played.
 
 - **Raspberry Pi and other Linux:** run `sudo recomp/tools/remotes_setup.sh` once.
   - bluetoothd takes a remote's connection as it does any controller's, and the console reads the remote through the kernel's HID (`runtime/remote_link_hidraw.c`). The setup keeps the kernel's own Wii Remote driver away, since it would send the remote reports of its own, and lets the console read Nintendo's controllers.

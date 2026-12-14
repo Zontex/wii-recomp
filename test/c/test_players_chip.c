@@ -22,7 +22,7 @@ void link_backend_search(void) {}
 void link_backend_handover(void) {}
 void link_loopback_start(void) {}
 
-enum { REPORT_TICKS = 607500 };
+enum { REPORT_TICKS = 303750, MILLISECOND = 60750 };
 
 // The newest input report of a kind (any, for 0) from a device, after time passes; 0 if
 // none came.
@@ -91,6 +91,17 @@ int main(void) {
     // The Classic Controller's left stick, from byte 6 of the report on.
     CHECK_EQ(report[6] & 63, player == 3 ? 63 : 32);
   }
+
+  // In continuous mode a remote reports every 5 ms, 200 a second: the sniff interval the
+  // game asks for, and what its library takes for a full-strength link. At 100 a second it
+  // judges the link too weak to stream sound to the speaker.
+  int reports = 0;
+  for (int ms = 0; ms < 1000; ms++) {
+    now += MILLISECOND;
+    bluetooth_update(now);
+    while (chip_collect(0x82)) reports += chip_packet_device() == 0 && rd8(CHIP_EVENT + 8) == 0xa1 && rd8(CHIP_EVENT + 9) == 0x35;
+  }
+  CHECK(reports >= 199 && reports <= 201);
 
   // Motion: ten bits an axis, zero at 0x200 and one g at 0x268, x's lowest two bits and
   // y's and z's second-lowest in the buttons' spare bits.
