@@ -111,6 +111,25 @@ class CopiesInMemory(Played):
         landed = target // page != (end - 0x80) // page
         self.assertEqual(self.memory([(made, updates), b"", b""], target, 2), bytes([0xc8, 0xe7]) if landed else bytes(2))
 
+    def test_a_late_copy_stays_off_a_page_written_then_held_again(self):
+        # As above, but before the copy lands a new copy beside it holds that page again, as
+        # Mario Kart's two small copies do when a course loads and their buffers move. The
+        # page being held says nothing of what was written while it was let go, so the
+        # write still keeps the late copy off it (taking the pixels crashed the course load).
+        target = TARGET + 0x100
+        end = target + 64 * 64 * 2
+        beside = end + 0x100
+        made = flat_quad(RED, 0, 0, 64, 64) + copy_picture(target, COPY_RGB565)
+        updates = [(len(made), end + 0x40, b"\x01\x02\x03\x04"), (len(made), end - 0x80, b"\x11\x22\x33\x44")]
+        made += flat_quad(GREEN, 0, 0, 32, 32) + copy_picture(beside, COPY_RGB565, 32, 32)
+        frames = [(made, updates), b"", b""]
+        data = self.memory(frames, end - 0x100, 0x100)
+        self.assertEqual(data[0x80:0x84], b"\x11\x22\x33\x44")
+        self.assertEqual(data[:0x80] + data[0x84:], bytes(0xfc))
+        self.assertIn("1 pages kept from a copy as the game wrote into them", self.log)
+        # The copy beside it, its page held from the start, lands whole.
+        self.assertEqual(self.memory(frames, beside, 2), bytes([0x15, 0xa5]))
+
     def test_a_copy_made_again_each_frame_still_lands_when_it_stops(self):
         # Made again at the same place every frame beside data the game writes, as Galaxy 2
         # does, the last copy lands on the page let go. (Here the card keeps up, as the
@@ -153,6 +172,20 @@ class CopiesInMemory(Played):
         self.assertEqual(data[512:514], bytes([0x15, 0xa5]))  # The small one's second row of tiles.
         self.assertEqual(data[8 * 512:8 * 512 + 2], bytes([0xc8, 0xe7]))  # The big one's, past the small one's rows.
         self.assertIn("1 kept apart from a later one, 0 landed early, 0 waited for", self.log)
+
+    def test_copies_kept_apart_land_in_order_on_a_page_let_go(self):
+        # The same two, with data just before them touched, so their first page is let go
+        # and both land late. The older one landing first isn't the game writing under the
+        # later one, which still lands over it.
+        big = flat_quad(RED, 0, 0, 64, 64) + copy_picture(TARGET + 0x100, COPY_RGB565)
+        small = flat_quad(GREEN, 0, 0, 64, 64) + copy_picture(TARGET + 0x100, COPY_RGB565, 32, 32, stride=16 * 32)
+        made = big + small
+        frames = [(made, [(len(made), TARGET + 0x40, b"\x01\x02\x03\x04")]), b"", b""]
+        data = self.memory(frames, TARGET + 0x100, 64 * 64 * 2)
+        self.assertEqual(data[:2], bytes([0x15, 0xa5]))
+        self.assertEqual(data[256:258], bytes([0xc8, 0xe7]))
+        self.assertEqual(data[8 * 512:8 * 512 + 2], bytes([0xc8, 0xe7]))
+        self.assertIn("0 pages kept from a copy as the game wrote into them", self.log)
 
 
 @unittest.skipUnless(shutil.which("clang") and shutil.which("make"), "needs clang and make")
