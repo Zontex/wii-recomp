@@ -186,6 +186,51 @@ class SwapNative(Folder):
         self.assertEqual(make_disc.read_shaders(image), b"S" * 72)
         self.assertEqual(self.native(image), ("linux-aarch64", b"A" * 100))
 
+    def test_native_code_for_other_computers_is_kept(self):
+        pi, mac = self.folder / "pi.so", self.folder / "mac.dylib"
+        pi.write_bytes(b"P" * 300)
+        mac.write_bytes(b"M" * 70)
+        image = self.pack(pi)
+        self.assertTrue(make_disc.replace_native(image, [("darwin-arm64", mac)]))
+        self.assertEqual(make_disc.native_platforms(image), {"linux-aarch64", "darwin-arm64"})
+        rows = {name: (at, size) for kind, _, at, size, name in make_disc.read_table(image) if kind == make_disc.NATIVE}
+        self.assertEqual(make_disc.read_bytes(image, *rows["linux-aarch64"]), b"P" * 300)
+        self.assertEqual(make_disc.read_bytes(image, *rows["darwin-arm64"]), b"M" * 70)
+        mac.write_bytes(b"N" * 90)  # Built again here: only this computer's code changes.
+        self.assertTrue(make_disc.replace_native(image, [("darwin-arm64", mac)]))
+        rows = {name: (at, size) for kind, _, at, size, name in make_disc.read_table(image) if kind == make_disc.NATIVE}
+        self.assertEqual(make_disc.read_bytes(image, *rows["linux-aarch64"]), b"P" * 300)
+        self.assertEqual(make_disc.read_bytes(image, *rows["darwin-arm64"]), b"N" * 90)
+
+    def test_an_image_unpacks_to_the_disc_it_was_packed_from(self):
+        library = self.folder / "game.so"
+        library.write_bytes(b"A" * 100)
+        for gamecube in (False, True):
+            with self.subTest(gamecube=gamecube):
+                disc, image = self.folder / f"disc{gamecube}", self.folder / f"game{gamecube}.wrd"
+                made_up_disc(disc, gamecube=gamecube)
+                (disc / "files/d/empty.bin").write_bytes(b"")  # Not in the file table: left out.
+                make_disc.write_image(disc, image, [("linux-aarch64", library)])
+                unpacked = make_disc.unpack_image(image, self.folder / f"unpacked{gamecube}")
+                packed = {p.relative_to(disc) for p in disc.rglob("*") if p.is_file() and p.name != "empty.bin"}
+                self.assertEqual({p.relative_to(unpacked) for p in unpacked.rglob("*") if p.is_file()}, packed)
+                for path in packed:
+                    self.assertEqual((unpacked / path).read_bytes(), (disc / path).read_bytes(), path)
+                again = self.folder / f"again{gamecube}.wrd"
+                make_disc.write_image(unpacked, again, [("linux-aarch64", library)])
+                self.assertEqual(again.read_bytes(), image.read_bytes())
+                self.assertFalse(unpacked.with_name(unpacked.name + ".partial").exists())
+
+    def test_an_image_without_a_disc_isnt_unpacked(self):
+        library = self.folder / "game.so"
+        library.write_bytes(b"A")
+        image = self.folder / "empty.wrd"
+        with open(image, "wb") as out:
+            out.write(make_disc.HEADER.pack(make_disc.MAGIC, make_disc.VERSION, 0, make_disc.HEADER.size))
+        with self.assertRaises(SystemExit):
+            make_disc.unpack_image(image, self.folder / "nothing")
+        self.assertFalse((self.folder / "nothing").exists())
+
     def test_an_image_without_native_code_is_left_alone(self):
         image = self.folder / "game.wrd"
         made_up_disc(self.folder / "disc")

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Wii Recomp statically translates a Wii game's PowerPC code to C and runs it on a native "console" runtime. Python translator in `recomp/translate/`, C runtime in `recomp/runtime/`. Targets: Intel Mac and Raspberry Pi 5, and Windows 10/11 and Linux x86-64 PCs (`docs/windows.md`; PC builds use `-march=x86-64-v3`, and the console stops on a processor without it). Full walkthrough in README.md ("Build and run").
+Wii Recomp statically translates a Wii game's PowerPC code to C and runs it on a native "console" runtime. Python translator in `recomp/translate/`, C runtime in `recomp/runtime/`. Targets: Intel and Apple Silicon Macs and Raspberry Pi 5, and Windows 10/11 and Linux x86-64 PCs (`docs/windows.md`; PC builds use `-march=x86-64-v3`, and the console stops on a processor without it). Full walkthrough in README.md ("Build and run").
 
 ## Build, run, test
 

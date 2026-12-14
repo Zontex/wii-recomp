@@ -14,7 +14,13 @@ from PIL import Image
 HERE = Path(__file__).parent
 REPLAY = HERE.parent / "recomp/tools/replay"
 COMPARE = HERE.parent / "recomp/tools/compare_frames.py"
-VULKAN_SDK = os.environ.get("VULKAN_SDK") or str(HERE.parent / "recomp/build/vulkan-sdk")
+sys.path.insert(0, str(HERE.parent / "recomp/translate"))
+from build_file import LOCAL  # noqa: E402
+
+# The Vulkan SDK's folder, a copy in recomp/build, or where Homebrew put the same headers and libraries.
+VULKAN_SDK = os.environ.get("VULKAN_SDK") or next(
+    (folder for folder in (str(HERE.parent / "recomp/build/vulkan-sdk"), LOCAL) if Path(folder, "include/shaderc/shaderc.h").exists()),
+    str(HERE.parent / "recomp/build/vulkan-sdk"))
 SCALE = 2  # The Makefile's own default.
 WIDTH, HEIGHT = 640, 456
 

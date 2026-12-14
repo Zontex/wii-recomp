@@ -5,7 +5,8 @@ Usage: recomp/tools/add_game.py <disc image | extracted disc folder | game ID> [
                                 [--fifo-breakpoints] [--scale N[/D] | default] [--no-pack] [--jobs N]
        recomp/tools/add_game.py <title ID, as 00010002-48414341> --nand <Wii storage folder> --console FOLDER
 
-It extracts the disc (an .iso, .rvz or .wbfs), translates its program with every piece of
+It extracts the disc (an .iso, .rvz or .wbfs, or a .wrd this made on another computer,
+which keeps the native code it has for that one), translates its program with every piece of
 code it can find and the game's own Wii Remote code, builds the console if needed and the
 title's native code, and packs both into games/<game ID>.wrd. Play it with
 `recomp/build/wii-recomp games/<game ID>.wrd`, or give --console to put it in that
@@ -111,11 +112,26 @@ def run(step, command, cwd=None):
 
 
 def extract(image):
-    """Extracts an image into a game's build folder, named after the ID found inside."""
+    """Extracts an image into a game's build folder, named after the ID found inside.
+
+    A recompiled disc image (.wrd), such as one prepared on another computer, is unpacked
+    instead, which needs neither nodtool nor keys. If games/ has no image of that game yet,
+    the .wrd is copied there first, so the native code it carries for other computers
+    stays beside the code built here."""
     incoming = RECOMP / "build-incoming"
-    run("extract the disc", [sys.executable, str(RECOMP / "tools/extract_disc.py"), str(image), "--into", str(incoming / "disc"), "--force"])
     disc = incoming / "disc"
+    if image.suffix.lower() == ".wrd":
+        started = time.monotonic()
+        print("\n== unpack the recompiled disc image", flush=True)
+        incoming.mkdir(exist_ok=True)
+        make_disc.unpack_image(image, disc)
+        print(f"   unpack the recompiled disc image: {time.monotonic() - started:.0f} s", flush=True)
+    else:
+        run("extract the disc", [sys.executable, str(RECOMP / "tools/extract_disc.py"), str(image), "--into", str(disc), "--force"])
     check_disc(disc)
+    if image.suffix.lower() == ".wrd" and not (GAMES / f"{game_id(disc)}.wrd").exists():
+        GAMES.mkdir(exist_ok=True)
+        shutil.copyfile(image, GAMES / f"{game_id(disc)}.wrd")
     build = RECOMP / f"build-{game_id(disc)}"
     build.mkdir(exist_ok=True)
     shutil.rmtree(build / "disc", ignore_errors=True)
@@ -160,10 +176,10 @@ def find_game(source):
     path = Path(source).expanduser()
     if path.is_dir():
         disc = path.resolve()
-    elif path.is_file() and path.suffix.lower() in DISC_IMAGES:
+    elif path.is_file() and path.suffix.lower() in DISC_IMAGES | {".wrd"}:
         disc = extract(path.resolve())
     elif path.exists():
-        fail(f"{path} is neither a disc image ({', '.join(sorted(DISC_IMAGES))}) nor an extracted disc folder")
+        fail(f"{path} is neither a disc image ({', '.join(sorted(DISC_IMAGES | {'.wrd'}))}) nor an extracted disc folder")
     else:
         fail(f"there's no {source}, and no game built under that ID")
     check_disc(disc)

@@ -23,6 +23,7 @@ boot.bin, at disc offset 0) is what tells the console it's a GameCube disc.
 """
 import argparse
 import os
+import shutil
 import struct
 import sys
 from pathlib import Path
@@ -46,17 +47,13 @@ def word(data, at):
     return struct.unpack_from(">I", data, at)[0]
 
 
-def partition_files(extracted):
-    """(disc offset, path) for everything in the data partition, from its own file table.
-    A Wii disc gives offsets in 4-byte words, a GameCube disc in bytes."""
-    system = extracted / "sys"
-    boot = (system / "boot.bin").read_bytes()
-    table = (system / "fst.bin").read_bytes()
-    shift = 0 if discs.is_gamecube(boot) else 2
-    found = [(0, system / "boot.bin"), (BI2_AT, system / "bi2.bin"), (APPLOADER_AT, system / "apploader.img"),
-             (word(boot, BOOT_DOL_OFFSET) << shift, system / "main.dol"), (word(boot, BOOT_FST_OFFSET) << shift, system / "fst.bin")]
+def walk_table(table, shift):
+    """A disc's file table read out: (folders, files), each folder a tuple of names from
+    the root, each file (names, disc offset, size). A Wii disc gives offsets in 4-byte
+    words, a GameCube disc in bytes."""
     total = word(table, 8)
     names = table[total * 12:]
+    folders, files = [], []
 
     def walk(index, end, folder):
         while index < end:
@@ -64,13 +61,31 @@ def partition_files(extracted):
             name_at = word(entry, 0) & 0xffffff
             name = names[name_at:names.index(b"\0", name_at)].decode("latin-1")
             if entry[0]:
-                index = walk(index + 1, word(entry, 8), folder / name)
+                folders.append(folder + (name,))
+                index = walk(index + 1, word(entry, 8), folder + (name,))
             else:
-                found.append((word(entry, 4) << shift, folder / name))
+                files.append((folder + (name,), word(entry, 4) << shift, word(entry, 8)))
                 index += 1
         return index
 
-    walk(1, total, extracted / "files")
+    walk(1, total, ())
+    return folders, files
+
+
+def system_files(boot, shift):
+    """(disc offset, name in sys/) for the partition's files outside its file table."""
+    return [(0, "boot.bin"), (BI2_AT, "bi2.bin"), (APPLOADER_AT, "apploader.img"),
+            (word(boot, BOOT_DOL_OFFSET) << shift, "main.dol"), (word(boot, BOOT_FST_OFFSET) << shift, "fst.bin")]
+
+
+def partition_files(extracted):
+    """(disc offset, path) for everything in the data partition, from its own file table."""
+    system = extracted / "sys"
+    boot = (system / "boot.bin").read_bytes()
+    shift = 0 if discs.is_gamecube(boot) else 2
+    found = [(offset, system / name) for offset, name in system_files(boot, shift)]
+    _, files = walk_table((system / "fst.bin").read_bytes(), shift)
+    found += [(offset, extracted.joinpath("files", *names)) for names, offset, _ in files]
     return sorted(found)
 
 
@@ -118,7 +133,9 @@ def write_image(extracted, output, natives, shaders=None):
 
 def replace_native(image, natives, shaders=None):
     """Swaps the image's native code for `natives`, and its shader recipes for the file
-    `shaders` if given, without copying the disc again. Recipes not replaced are kept.
+    `shaders` if given, without copying the disc again. Recipes not replaced are kept, and
+    so is native code for other platforms, so one image plays on each computer it was
+    built on, such as an Intel Mac and an Apple Silicon one.
 
     These are written last, so everything from the first of them on is cut off and
     written again, then the table, then the header pointing at it. Returns False,
@@ -132,7 +149,9 @@ def replace_native(image, natives, shaders=None):
     missing += [shaders] if shaders and not Path(shaders).is_file() else []
     if missing:
         raise SystemExit("missing: " + ", ".join(map(str, missing)))
-    tail = [(NATIVE, platform, Path(library).read_bytes()) for platform, library in natives]
+    replaced = {platform for platform, _ in natives}
+    tail = [(NATIVE, name, read_bytes(image, at, size)) for kind, _, at, size, name in rows if kind == NATIVE and name not in replaced]
+    tail += [(NATIVE, platform, Path(library).read_bytes()) for platform, library in natives]
     recipes = Path(shaders).read_bytes() if shaders else read_shaders(image)
     tail += [(SHADERS, "shaders", recipes)] if recipes else []
     with open(image, "r+b") as out:
@@ -173,6 +192,76 @@ def read_table(path):
         image.seek(table_at)
         rows = [ENTRY.unpack(image.read(ENTRY.size)) for _ in range(count)]
     return [(kind, disc_offset, at, size, name.rstrip(b"\0").decode("utf-8")) for kind, _, disc_offset, at, size, name in rows]
+
+
+def read_bytes(image, at, size):
+    with open(image, "rb") as source:
+        source.seek(at)
+        return source.read(size)
+
+
+def native_platforms(image):
+    """The platforms the image has native code for, such as {"darwin-x86_64"}."""
+    return {name for kind, _, _, _, name in read_table(image) if kind == NATIVE}
+
+
+def unpack_image(image, into):
+    """Writes the disc an image holds out again as an extracted disc folder, the way
+    extract_disc.py leaves one, so a game prepared on one computer can be built for
+    another without its disc. The image's native code and shader recipes stay in it.
+
+    Files are found by the disc offset and size their table gives: the image names each
+    by its last 31 bytes only. The folder is written beside `into` and renamed into place
+    once whole. Returns `into`."""
+    rows = read_table(image)
+    by_place = {(disc_offset, size): at for kind, disc_offset, at, size, _ in rows if kind == PARTITION}
+    # The partition's own files by where they are and their name: a game may keep a file
+    # called boot.bin of its own.
+    system = {(disc_offset, name): (at, size) for kind, disc_offset, at, size, name in rows if kind == PARTITION}
+    others = {(kind, name): (at, size) for kind, _, at, size, name in rows if kind not in (PARTITION, NATIVE, SHADERS)}
+    if (0, "boot.bin") not in system:
+        raise SystemExit(f"{image} holds no disc to unpack")
+    boot = read_bytes(image, *system[(0, "boot.bin")])
+    shift = 0 if discs.is_gamecube(boot) else 2
+    places = system_files(boot, shift)
+    missing = [name for offset, name in places if (offset, name) not in system]
+    if missing:
+        raise SystemExit(f"{image} has no {', '.join(missing)} where its disc header says")
+    table = read_bytes(image, *system[places[-1]])
+    folders, files = walk_table(table, shift)
+    partial = into.with_name(into.name + ".partial")
+    shutil.rmtree(partial, ignore_errors=True)
+
+    def copy(at, size, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(image, "rb") as source, open(path, "wb") as out:
+            source.seek(at)
+            left = size
+            while left:
+                chunk = source.read(min(left, 1 << 20))
+                if not chunk:
+                    raise SystemExit(f"{image} ends inside {path.name}")
+                out.write(chunk)
+                left -= len(chunk)
+
+    for offset, name in places:
+        copy(*system[(offset, name)], partial / "sys" / name)
+    for names in folders:
+        partial.joinpath("files", *names).mkdir(parents=True, exist_ok=True)
+    for names, offset, size in files:
+        if size and (offset, size) not in by_place:
+            raise SystemExit(f"{image} has no {'/'.join(names)} at {offset:#x}, where its file table puts it")
+        copy(by_place.get((offset, size), 0), size, partial.joinpath("files", *names))
+    if not discs.is_gamecube(boot):
+        for kind, name, path in ((RAW, "header.bin", "disc/header.bin"), (RAW, "region.bin", "disc/region.bin"),
+                                 (TICKET, "ticket.bin", "ticket.bin"), (TMD, "tmd.bin", "tmd.bin"),
+                                 (CERTIFICATES, "cert.bin", "cert.bin")):
+            if (kind, name) not in others:
+                raise SystemExit(f"{image} has no {name}")
+            copy(*others[(kind, name)], partial / path)
+    shutil.rmtree(into, ignore_errors=True)
+    partial.rename(into)
+    return into
 
 
 def main():
