@@ -177,39 +177,54 @@ static int was_let_go(const Copy *copy) {
   return 0;
 }
 
-// Writes the copy's encoded rows. Pages still held take them whole. A page let go early
-// takes them only if none of the copy's bytes on it changed since: a game that wrote into
-// them has put that memory to another use (its own objects can sit beside a copy, and the
-// heap moves), and a byte that only looks unchanged there may be a field it just set.
-static void land(Copy *copy, uint8_t *memory, const uint8_t *encoded, const uint8_t *held) {
+static uint32_t page_count(const Copy *copy) {
+  uint32_t page_bytes = page_size(), first = copy_start(copy) & ~(page_bytes - 1);
+  return (copy_end(copy) - first + page_bytes - 1) / page_bytes;
+}
+
+// The copy's rows, a piece on each page at a time: looking for the pages it's kept off,
+// as the game wrote into its bytes there, or writing it on the others.
+//
+// A page let go since the copy was made, and noted then, takes its bytes only if none of
+// them changed since: a game that wrote into them has put that memory to another use (its
+// own objects can sit beside a copy, and the heap moves), and a byte that only looks
+// unchanged there may be a field it just set. That stands even if a copy beside it holds
+// the page again by now, as being held says nothing of what was written while it was let
+// go: Mario Kart moves two small copies as a course loads, and the new ones held the page
+// an object had just been built on, which then took the old copy's pixels and crashed. A
+// page held all along takes them whole, and one let go with nothing noted, none.
+static void each_piece(const Copy *copy, uint8_t *memory, const uint8_t *encoded, const uint8_t *held, uint8_t *changed, int writing) {
   uint32_t page_bytes = page_size(), first = copy_start(copy) & ~(page_bytes - 1);
   // Notes made for a smaller copy than this one say nothing of it.
   int taken = copy->before_taken && copy->before_size >= copy_bytes(copy);
-  uint32_t pages = (copy_end(copy) - first + page_bytes - 1) / page_bytes;
-  uint8_t changed[pages];
-  memset(changed, 0, pages);
-  for (int writing = 0; writing < 2; writing++) {
-    for (uint32_t row = 0; row < copy->rows; row++) {
-      uint32_t at = row * copy->stride, end = at + copy->row_bytes;
-      const uint8_t *from = encoded + (size_t)row * copy->row_bytes - at;
-      while (at < end) {
-        uint32_t page = (copy_start(copy) + at - first) / page_bytes, page_end = (page + 1) * page_bytes + first - copy_start(copy);
-        uint32_t stop = page_end < end ? page_end : end;
-        if (held[page]) {
-          if (writing) memcpy(memory + at, from + at, stop - at);
-        } else if (!taken || !copy->before_taken[page]) {
-          changed[page] = 1;  // Let go with nothing noted: what's there can't be told apart.
-        } else if (!writing) {
-          if (!changed[page] && memcmp(memory + at, copy->before + at, stop - at)) changed[page] = 1;
-        } else if (!changed[page]) {
-          memcpy(memory + at, from + at, stop - at);
-        }
-        at = stop;
+  for (uint32_t row = 0; row < copy->rows; row++) {
+    uint32_t at = row * copy->stride, end = at + copy->row_bytes;
+    while (at < end) {
+      uint32_t page = (copy_start(copy) + at - first) / page_bytes, page_end = (page + 1) * page_bytes + first - copy_start(copy);
+      uint32_t stop = page_end < end ? page_end : end;
+      if (writing) {
+        if (!changed[page]) memcpy(memory + at, encoded + (size_t)row * copy->row_bytes + (at - row * copy->stride), stop - at);
+      } else if (taken && copy->before_taken[page]) {
+        if (!changed[page] && memcmp(memory + at, copy->before + at, stop - at)) changed[page] = 1;
+      } else if (!held[page]) {
+        changed[page] = 1;  // Let go with nothing noted: what's there can't be told apart.
       }
+      at = stop;
     }
   }
+}
+
+static void find_changed(const Copy *copy, uint8_t *memory, const uint8_t *held, uint8_t *changed) {
+  memset(changed, 0, page_count(copy));
+  each_piece(copy, memory, 0, held, changed, 0);
+}
+
+// Writes the copy's encoded rows on each page it isn't kept off.
+static void land(Copy *copy, uint8_t *memory, const uint8_t *encoded, uint8_t *changed) {
+  uint32_t page_bytes = page_size(), first = copy_start(copy) & ~(page_bytes - 1), pages = page_count(copy);
+  each_piece(copy, memory, encoded, 0, changed, 1);
   for (uint32_t page = 0; page < pages; page++) {
-    if (changed[page] && !held[page]) {
+    if (changed[page]) {
       counts.kept_off++;
       if (copy_log()) fprintf(stderr, "copies: %08x %ux%u kept off page %08x, which the game wrote into\n", copy_start(copy), copy->width, copy->height, first + page * page_bytes);
       gap_note("pixel.copy_to_texture", copy_start(copy));
@@ -315,14 +330,16 @@ static const uint8_t *encode(Copy *copy, const char *why) {
 
 // Lands a copy with every held one it overlaps, oldest first, so a later copy's bytes win
 // where they meet. Each copy's pages are seen as held or not before any lands, as landing
-// lets them go. Pages of others still held that this opened are held again, so data
-// beside a copy being read doesn't let its neighbours go.
+// lets them go, and what the game wrote into them is looked for before any lands too, so
+// one copy landing isn't taken for the game writing under the next. Pages of others still
+// held that this opened are held again, so data beside a copy being read doesn't let its
+// neighbours go.
 enum { MOST_LANDING = 64 };
 static void write_back(Copy *copy, const char *why) {
   if (copy->memory != MEMORY_HELD) return;
   uint32_t start = copy_start(copy), end = copy_end(copy), page_bytes = page_size();
   Copy *group[MOST_LANDING];
-  uint8_t *encoded[MOST_LANDING], *held[MOST_LANDING];
+  uint8_t *encoded[MOST_LANDING], *held[MOST_LANDING], *changed[MOST_LANDING];
   int count = 0;
   EACH_HELD(other) {
     if (overlaps(other, start, end) && count < MOST_LANDING) group[count++] = other;
@@ -336,8 +353,9 @@ static void write_back(Copy *copy, const char *why) {
   for (int i = 0; i < count; i++) {
     Copy *one = group[i];
     if (copy_log()) fprintf(stderr, "copies: %08x %ux%u lands, frame %u, %s\n", copy_start(one), one->width, one->height, gx_frame_number(), why);
-    uint32_t first = copy_start(one) & ~(page_bytes - 1), pages = (copy_end(one) - first + page_bytes - 1) / page_bytes;
+    uint32_t first = copy_start(one) & ~(page_bytes - 1), pages = page_count(one);
     held[i] = malloc(pages);
+    changed[i] = malloc(pages);
     // Unwatched memory was never held, and the copy lands as it's made.
     for (uint32_t page = 0; page < pages; page++) held[i][page] = (uint8_t)(!watch_enabled() || watch_held(first + page * page_bytes, 1));
     uint32_t at = copy_start(one) | 0x80000000u;
@@ -346,6 +364,9 @@ static void write_back(Copy *copy, const char *why) {
     if (bytes) memcpy(encoded[i], bytes, (size_t)one->rows * one->row_bytes);
   }
   for (int i = 0; i < count; i++) watch_release(copy_start(group[i]) | 0x80000000u, copy_bytes(group[i]));
+  for (int i = 0; i < count; i++) {
+    if (encoded[i]) find_changed(group[i], host(copy_start(group[i]) | 0x80000000u), held[i], changed[i]);
+  }
   for (int i = 0; i < count; i++) {
     Copy *one = group[i];
     uint32_t at = copy_start(one) | 0x80000000u, bytes = copy_bytes(one);
@@ -356,7 +377,7 @@ static void write_back(Copy *copy, const char *why) {
       drop(one);
     } else {
       uint8_t *memory = host(at);
-      land(one, memory, encoded[i], held[i]);
+      land(one, memory, encoded[i], changed[i]);
       if (one->before_taken) memset(one->before_taken, 0, one->before_size / page_bytes + 2);
       if (one->older) {
         drop(one);
@@ -369,6 +390,7 @@ static void write_back(Copy *copy, const char *why) {
     }
     free(encoded[i]);
     free(held[i]);
+    free(changed[i]);
   }
   EACH_HELD(other) {
     uint32_t first = start & ~(page_bytes - 1), last = (end + page_bytes - 1) & ~(page_bytes - 1);

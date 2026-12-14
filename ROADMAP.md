@@ -69,7 +69,7 @@ Each stage is **done**, **in progress** or **planned**, and each item is ticked 
 - [x] Modules loaded at run time (`.rso`, such as the Wii Menu's web library) found in the title's contents and translated ahead of time, used only if their code in memory matches
 - [x] The disc's own apploader, translated with the game and run natively when the Wii Menu starts a disc
 - [ ] Every instruction form with exact floating-point behaviour
-- [ ] `.rel` modules translated ahead of time
+- [x] `.rel` modules translated ahead of time
 - [ ] Self-modifying code sent to the interpreter
 - [ ] BAT and page-table mapping
 - [x] The `--all-code` sweep on by default, through `add_game.py`
@@ -85,6 +85,7 @@ Each stage is **done**, **in progress** or **planned**, and each item is ticked 
 
 - [x] The final color register, stages with no texture, and every color stage comparison mode
 - [x] Picture copies only reused while they match memory
+- [x] A copy landing late stays off memory the game wrote into since, also on a page a newer copy holds again by then (Mario Kart Wii crashed as a course loaded)
 - [x] Texture coordinate generation and indirect stages
 - [x] Dolphin's vertex loading
 - [x] Stored mip levels with bias, clamp and filters
@@ -106,6 +107,8 @@ Each stage is **done**, **in progress** or **planned**, and each item is ticked 
   1. The translator spots stores to the pipe's fixed address and calls a native pipe write directly. Same bytes in the same order, so exact.
   2. Bursts are read as they're made, without the copy into the game's FIFO memory, where the game uses no FIFO breakpoints and never reads its FIFO back.
   3. Whole `GXBegin` to `GXEnd` sequences fill vertex buffers directly, checked at run time against the vertex format they assume, falling back to the command reader when it differs.
+
+  Measured first on a Mario Kart Wii race (8-core Intel Mac, steady 60 fps): the game's thread is busy 6.6 ms of each 16.7 ms frame, and pipe writes are 0.58 ms of it. Step 1 would save under a millisecond nobody sees, so it waits for a game where the pipe costs frames.
 
 Done when every graphics row is done or marked not needed, and recordings from every available title match Dolphin within a set limit.
 
@@ -197,7 +200,7 @@ From [`docs/native_ios.md`](docs/native_ios.md) Stages 3 to 7.
 - [x] The Wii's memory as one window at a fixed address: a load or store is a few instructions with no pointer to load, and the stack skips the hardware check. Wii Fit Plus's translated code shrank by about 40%
 - [ ] Every Wii Fit Plus scene at 60 fps on the Pi: the step-off screen and the Body Test hold 60, and a step-on transition drops to about 32
 - [ ] A 60 fps option for 30 fps games, kept per title only where movement, animation and cutscene timing match at both rates
-- [ ] Mario Kart Wii at a steady 60 fps through the menus and a race on an Intel Mac. With nothing interpreted, the menus, the Single Player screen among them, hold 55 to 60 and a race 60, with a dip to 44 for a second as a course loads (8-core Intel Mac, built for speed)
+- [ ] Mario Kart Wii at a steady 60 fps through the menus and a race on an Intel Mac. With nothing interpreted, the menus, the Single Player screen among them, hold 55 to 60 and a race 60. A course loading dips to 41 to 48 the first time it's ever drawn, as its shaders are built, and to 54 after, in the game's own loading frames (8-core Intel Mac, built for speed)
 
 ### 12. Compatibility (planned)
 
