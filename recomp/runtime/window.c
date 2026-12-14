@@ -160,6 +160,11 @@ void window_create(void) {
   glfwInitVulkanLoader(vkGetInstanceProcAddr);
 #endif
 #endif
+#ifdef __APPLE__
+  // In a Mac app GLFW would make Contents/Resources the working folder, and paths on the
+  // command line, which the console restarts itself with, are where it was started from.
+  glfwInitHint(GLFW_COCOA_CHDIR_RESOURCES, GLFW_FALSE);
+#endif
   if (!glfwInit()) { fprintf(stderr, "stop: no window system\n"); exit(10); }
   stay_awake();
   gx_backend_choose();
