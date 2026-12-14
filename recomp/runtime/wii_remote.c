@@ -236,6 +236,11 @@ static void report_read(int device, uint32_t address, uint32_t bytes) {
 
 static uint32_t big32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
+// Where a read or write report goes. Its first byte carries the rumble switch in its low
+// bit, as every report's does, so a game that reads or writes while the remote rumbles
+// sets it: it isn't part of the address.
+static uint32_t memory_address(const uint8_t *data) { return big32(data + 1) & ~((uint32_t)RUMBLE_ON << ADDRESS_SPACE_SHIFT); }
+
 void wii_remote_simulated_connected(int device) {
   remotes[device].mode = 0;
   remotes[device].lights = 0;
@@ -265,17 +270,17 @@ void wii_remote_simulated_output(int device, const uint8_t *data, uint32_t bytes
   } else if (report == OUTPUT_STATUS) {
     report_status(device);
   } else if (report == OUTPUT_READ) {
-    report_read(device, big32(data + 1), (uint32_t)data[5] << 8 | data[6]);
+    report_read(device, memory_address(data), (uint32_t)data[5] << 8 | data[6]);
   } else if (report == OUTPUT_WRITE) {
-    uint32_t address = big32(data + 1);
+    uint32_t address = memory_address(data);
     uint32_t bytes_written = data[5] > MEMORY_PIECE ? MEMORY_PIECE : data[5];
     int answered = 1;
     if (address >> 16 == ATTACHMENT_SPACE || address >> 16 == MOTIONPLUS_SPACE) {
       answered = wire_write(device, address >> 16 == MOTIONPLUS_SPACE, address & 0xffff, data + 6, bytes_written);
     } else if (address >> 16 == CAMERA_SPACE && !is_board(device)) {
       camera_write(device, address & 0xffff, data + 6, bytes_written);
-    } else if ((address >> 16 & ~(RUMBLE_ON << 8)) == SPEAKER_SPACE && !is_board(device)) {
-      speaker_write(device, address & 0xffff, data + 6, bytes_written);  // The first byte carries the rumble switch too.
+    } else if (address >> 16 == SPEAKER_SPACE && !is_board(device)) {
+      speaker_write(device, address & 0xffff, data + 6, bytes_written);
     }
     acknowledge_with(device, report, answered ? 0 : WRITE_NO_DEVICE);
   } else if (report == OUTPUT_LEDS || report == OUTPUT_RUMBLE) {
