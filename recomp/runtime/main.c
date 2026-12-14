@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <unistd.h>
+#endif
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
@@ -142,12 +145,34 @@ static void load_title_from_disc(void) {
   title_load(path);
 }
 
+// Where the console's own files go: beside the program, or for the program in a Mac app
+// (Wii Recomp.app/Contents/MacOS), in ~/Library/Application Support/Wii Recomp, as an app
+// isn't to change once it's signed and may not be writable. Vulkan then uses the MoltenVK
+// the app carries in Contents/Frameworks, named by Contents/Resources/vulkan/icd.d.
+static const char *data_folder(const char *program_folder, char *out, size_t size) {
+#ifdef __APPLE__
+  static const char tail[] = ".app/Contents/MacOS";
+  size_t length = strlen(program_folder);
+  const char *home = getenv("HOME");
+  if (length > sizeof tail - 1 && !strcmp(program_folder + length - (sizeof tail - 1), tail) && home) {
+    char driver[PATH_MAX + 64];
+    snprintf(driver, sizeof driver, "%s/../Resources/vulkan/icd.d/MoltenVK_icd.json", program_folder);
+    if (!access(driver, R_OK)) setenv("VK_DRIVER_FILES", driver, 0);
+    snprintf(out, size, "%s/Library/Application Support/Wii Recomp", home);
+    mkdir(out, 0755);
+    return out;
+  }
+#endif
+  (void)out, (void)size;
+  return program_folder;
+}
+
 // Saves, compiled shaders, the native code cache and what each title's code did live next
 // to the program, so they don't depend on where it was started from.
 static void use_folders_beside(const char *program) {
-  char full[PATH_MAX], path[PATH_MAX + 16];
+  char full[PATH_MAX], path[PATH_MAX + 16], own[PATH_MAX];
   if (!realpath(program, full)) return;
-  const char *folder = dirname(full);  // Linux's changes `full`, so it's called once.
+  const char *folder = data_folder(dirname(full), own, sizeof own);  // Linux's dirname changes `full`, so it's called once.
   const char *names[][2] = {{"WII_RECOMP_SAVES", "saves"}, {"WII_RECOMP_SHADER_CACHE", "shader-cache"},
                             {"WII_RECOMP_TITLE_DATA", "title-data"}, {"WII_RECOMP_CACHE", "native-cache"},
                             {"WII_RECOMP_GAPS", "gaps.txt"}, {"WII_RECOMP_REMOTE_SLOTS", "remotes.txt"},

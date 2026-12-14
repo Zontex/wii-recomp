@@ -126,6 +126,15 @@ python3 recomp/tools/autoplay/autoplay.py setup --disc extracted/sys --saves <em
 
 The game ID in the disc's `boot.bin` picks the session: first `autoplay/games/<game ID>/<session>.py`, then the shared `autoplay/sessions/`. The shared ones work for any game. A game's own folder holds what's particular to it: `games/RFPE01/setup.py` plays Wii Fit Plus's whole first-time setup, standing on the board when asked, and keeps the saves for later sessions to start from. To add a game, make its folder and build on `player.py`. Pictures and saves stay in `--keep` or a temporary folder, never in the repository. The exit status is 0 when the session passed.
 
+### Mac app
+
+`recomp/tools/make_mac_app.py` packs the built console into `recomp/build/app/Wii Recomp.app`, with every library it loads that isn't part of macOS (GLFW, SDL3, the Vulkan loader, shaderc) and MoltenVK inside, each pointed at the others in the app, and signs it for this Mac. It runs without Homebrew. Inside an app the console keeps its saves, caches and settings in `~/Library/Application Support/Wii Recomp`, and Vulkan uses the app's MoltenVK. An app runs on the macOS its libraries were built for, which for Homebrew's is the one installed; the tool says which.
+
+```sh
+python3 recomp/tools/make_mac_app.py
+"recomp/build/app/Wii Recomp.app/Contents/MacOS/wii-recomp" games/SB4E01.wrd
+```
+
 ### Module census
 
 `recomp/tools/module_census.py` lists the code modules a game loads at run time, its REL and RSO files, and says for each whether the build translates it ahead of time or leaves it to the interpreter, and why, without compiling anything. Give it a game ID with an image in `games/`, a `.wrd` or an extracted disc. Run it on a new disc before playing it: Mario Kart Wii has one module, `StaticR`, of 15,567 native functions.
