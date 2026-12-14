@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "recomp/translate"))
 import emit
 import modules
 from decode import Program
-from functions import add_starts
+from functions import add_starts, read_places
 
 LIS_R3, ADDI_R3, BL, BLR, NOP = 0x3c600000, 0x38630000, 0x48000001, 0x4e800020, 0x60000000
 CODE_AT, CODE_WORDS = 0x100, 6
@@ -248,6 +248,30 @@ class ModulePlacement(unittest.TestCase):
         self.assertIn("left to the interpreter", said)
         self.assertIn("&m1_module", written)
         self.assertNotIn("m0_module", written)
+
+
+class DiscoveredModuleCode(unittest.TestCase):
+    """Module code the interpreter ran, kept as <name>+<offset>, comes back as native code."""
+
+    def test_places_in_the_program_and_in_modules(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "discovered.txt"
+            path.write_text("80004000\nStaticR+1a2c\nStaticR+10\n\nsora_menu+4\n")
+            self.assertEqual(read_places(path), ({0x80004000}, {"StaticR": {0x1a2c, 0x10}, "sora_menu": {4}}))
+            self.assertEqual(read_places(Path(folder) / "missing.txt"), (set(), {}))
+
+    def table(self, discovered):
+        with tempfile.TemporaryDirectory() as out, redirect_stdout(io.StringIO()):
+            emit.write_modules([("rel.rel", modules.parse_module("rel", made_up_rel()))], Path(out), {},
+                               {PROGRAM_FUNCTION}, None, discovered)
+            return (Path(out) / "m0_table.c").read_text()
+
+    def test_a_discovered_function_is_built(self):
+        # 0xc is inside the first function: nothing branches or points there, so only the
+        # interpreter running it makes it a function of its own.
+        self.assertNotIn("{0xcu,", self.table({}))
+        self.assertIn("{0xcu,", self.table({"rel": {0xc}}))
+        self.assertNotIn("{0xcu,", self.table({"other": {0xc}}))  # Another module's place.
 
 
 def lh_table(bits, entries, groups):

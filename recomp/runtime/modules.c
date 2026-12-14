@@ -112,6 +112,17 @@ static int try_code(const Module *module, uint32_t code) {
   return 1;
 }
 
+int modules_place(uint32_t address, const char **name, uint32_t *offset) {
+  for (int m = 0; m < title->module_count; m++) {
+    const Module *module = title->modules[m];
+    if (!headers[m] || address - *module->code >= module->code_bytes || !modules_still_bound(m)) continue;
+    *name = module->name;
+    *offset = address - *module->code;
+    return 1;
+  }
+  return 0;
+}
+
 int modules_bind(uint32_t address) {
   // WII_RECOMP_NO_MODULES=all leaves every module to the interpreter, and a list of names
   // those modules, to tell a module's own faults from its translation's.
@@ -119,6 +130,12 @@ int modules_bind(uint32_t address) {
   static int asked;
   if (!asked) { left = getenv("WII_RECOMP_NO_MODULES"); asked = 1; }
   if (left && !strcmp(left, "all")) return 0;
+  // In a module that's bound already, where the build found no function: the interpreter
+  // runs it. Looking for a module to bind would try every function of every module, each
+  // time the code is reached.
+  const char *name;
+  uint32_t offset;
+  if (modules_place(address, &name, &offset)) return 0;
   for (int m = 0; m < title->module_count; m++) {
     const Module *module = title->modules[m];
     if (left && strstr(left, module->name)) continue;

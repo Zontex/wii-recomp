@@ -64,7 +64,11 @@ static void log_once(uint32_t address) {
   if (logged_count >= LOG_SLOTS - 1) return;
   logged_count++;
   logged[at] = address;
-  fprintf(stderr, "interpreting %08x (return address %08x)\n", address, cpu.lr);
+  const char *module;
+  uint32_t offset;
+  int in_module = modules_place(address, &module, &offset);
+  if (in_module) fprintf(stderr, "interpreting %08x (return address %08x), %s+%x\n", address, cpu.lr, module, offset);
+  else fprintf(stderr, "interpreting %08x (return address %08x)\n", address, cpu.lr);
   // Kept for the translator, which treats each one as a function start next time: in the
   // title's own folder (profile.h), unless WII_RECOMP_DISCOVERED names one file.
   static FILE *discovered;
@@ -77,7 +81,10 @@ static void log_once(uint32_t address) {
     if (chosen) discovered = fopen(chosen, "a");
   }
   if (discovered) {
-    fprintf(discovered, "%08x\n", address);
+    // Code in a module as <name>+<offset>, as profile.txt keeps its counts: the module can
+    // be loaded anywhere, and the translator places its functions by offset.
+    if (in_module) fprintf(discovered, "%s+%x\n", module, offset);
+    else fprintf(discovered, "%08x\n", address);
     fflush(discovered);
   }
 }

@@ -183,8 +183,8 @@ From [`docs/native_ios.md`](docs/native_ios.md) Stages 3 to 7.
 - [x] Shaders built before the first picture from the recipes every earlier run of the game recorded, which the disc image carries (4c)
 - [ ] A first run of a new disc starts under the interpreter while compiling continues behind it
 - [x] The files the Wii Menu makes on a new Wii's first start (WiiConnect24's settings, lists and mailboxes, and an empty Mii database), made in the save folder when missing
-- [ ] REL modules, the format most games load the bulk of their code in through the SDK's `OSLink`, translated ahead of time like the Wii Menu's RSO modules. Mario Kart Wii runs nearly all of its game from one, `StaticR.rel`, under the interpreter today
-- [ ] Module code in both build tiers, its counts kept by module name and offset so they hold wherever the module is loaded
+- [x] REL modules, the format most games load the bulk of their code in through the SDK's `OSLink`, translated ahead of time like the Wii Menu's RSO modules, modules that link against each other included. Mario Kart Wii's `StaticR.rel` is 15,567 native functions, and its menus and a race run with the interpreter off. Module code the interpreter does run is kept by module name and offset, and the next build translates it. `recomp/tools/module_census.py` says which of a disc's modules will run natively, and why not, before it's played
+- [x] Module code in both build tiers, its counts kept by module name and offset so they hold wherever the module is loaded
 
 ### 11. Frame rate (in progress)
 
@@ -195,7 +195,7 @@ From [`docs/native_ios.md`](docs/native_ios.md) Stages 3 to 7.
 - [x] The Wii's memory as one window at a fixed address: a load or store is a few instructions with no pointer to load, and the stack skips the hardware check. Wii Fit Plus's translated code shrank by about 40%
 - [ ] Every Wii Fit Plus scene at 60 fps on the Pi: the step-off screen and the Body Test hold 60, and a step-on transition drops to about 32
 - [ ] A 60 fps option for 30 fps games, kept per title only where movement, animation and cutscene timing match at both rates
-- [ ] Mario Kart Wii at a steady 60 fps through the menus and a race on an Intel Mac. The menus hold 60 already; the Single Player screen runs at about 28 while its code is interpreted
+- [ ] Mario Kart Wii at a steady 60 fps through the menus and a race on an Intel Mac. With nothing interpreted, the menus, the Single Player screen among them, hold 55 to 60 and a race 60, with a dip to 44 for a second as a course loads (8-core Intel Mac, built for speed)
 
 ### 12. Compatibility (planned)
 

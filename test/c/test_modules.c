@@ -1,7 +1,9 @@
 // A module the program links at run time: found by its exports, checked against the
 // code that was translated, its imports read from the linked branches, then run natively.
 // argv[1]: "match", "changed" (code differs) or "no-native-import" for an RSO; "rel" or
-// "rel-elsewhere" (its call into the program was linked somewhere else) for a REL.
+// "rel-elsewhere" (its call into the program was linked somewhere else) for a REL;
+// "discovered" (code in a bound module with no function, interpreted; argv[2] is the
+// file where it is recorded).
 #include <string.h>
 #include "harness.h"
 #include "dispatch.h"
@@ -84,9 +86,36 @@ static int run_rel(const char *mode) {
   return finish();
 }
 
+// After binding, code in the module where the build found no function: its place, by name
+// and offset, then the interpreter runs it, with the module left bound, and its place is
+// written down for the next build.
+static int run_discovered(const char *file) {
+  link(IMPORTED);
+  test_module.check = code_check(&test_module, CODE);
+  setenv("WII_RECOMP_DISCOVERED", file, 1);
+  dispatch(CODE + 8);
+  CHECK_EQ(ran_module, 1);
+  const char *name = 0;
+  uint32_t offset = 0;
+  CHECK_EQ(modules_place(CODE + 0xc, &name, &offset), 1);
+  CHECK(name && !strcmp(name, "test"));
+  CHECK_EQ(offset, 0xc);
+  CHECK_EQ(modules_place(CODE + 16, &name, &offset), 0);  // Just past its code.
+  CHECK_EQ(modules_place(REL_CODE, &name, &offset), 0);   // The REL, never linked.
+  CHECK_EQ(modules_bind(CODE + 0xc), 0);
+  cpu.lr = 0x80000100u;
+  dispatch(CODE + 0xc);  // A blr, interpreted.
+  CHECK_EQ(code_value, CODE);
+  CHECK_EQ(headers[0], HEADER);
+  dispatch(CODE);  // The module's own functions still run natively.
+  CHECK_EQ(ran_module, 2);
+  return finish();
+}
+
 int main(int count, char **arguments) {
   memory_start();
   fill_code_slots();
+  if (!strcmp(arguments[1], "discovered")) return run_discovered(arguments[2]);
   if (!strncmp(arguments[1], "rel", 3)) return run_rel(arguments[1]);
   link(IMPORTED);
   test_module.check = code_check(&test_module, CODE);
