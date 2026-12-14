@@ -44,6 +44,7 @@ class Runtime(unittest.TestCase):
         result = subprocess.run([str(program), *map(str, arguments)], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(result.stdout.endswith("ok\n"), result.stdout)
+        return result
 
     def test_interpreter(self):
         self.build_and_run(INTERPRETER)
@@ -166,6 +167,10 @@ class Runtime(unittest.TestCase):
         self.build_and_run(sources, "match")
         program = self.compile(sources)
         self.build_and_run(sources, "rel")
+        discovered = self.folder / "discovered.txt"
+        result = self.build_and_run(sources, "discovered", discovered)
+        self.assertEqual(discovered.read_text(), "test+c\n")  # By name and offset, not where it was loaded.
+        self.assertIn("interpreting 801000ec (return address 80000100), test+c", result.stderr)
         for mode, message in (("changed", "isn't what was translated"), ("no-native-import", "has no native code"),
                               ("rel-elsewhere", "where it was translated to call"), ("other-module", "no native code at")):
             result = subprocess.run([str(program), mode], capture_output=True, text=True, timeout=20)

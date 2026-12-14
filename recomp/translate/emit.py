@@ -29,7 +29,7 @@ from pathlib import Path
 import discs
 from decode import Program, name_of
 import modules
-from functions import add_starts, add_unreached_code, branch_target, find_functions, read_starts, signed
+from functions import add_starts, add_unreached_code, branch_target, find_functions, read_places, signed
 from signatures import load_entries, resolve
 
 FUNCTIONS_PER_FILE = 150
@@ -881,6 +881,12 @@ def export_addresses(system, functions):
     return found
 
 
+def module_file(parts):
+    """Whether a disc file, by the parts of its path under files/, is where modules are kept."""
+    folders = {part.lower() for part in parts[:-1]}
+    return bool(MODULE_FILE.search(parts[-1]) or folders & MODULE_FOLDERS)
+
+
 def title_modules(system):
     """Every module the title loads at run time, as (source name, parsed module): the Wii
     Menu's RSOs in sys/modules, then any REL in the disc's files. A disc keeps hundreds of
@@ -890,8 +896,7 @@ def title_modules(system):
     files = system.parent / "files"
     if files.is_dir():
         for path in sorted(files.rglob("*")):
-            folders = {part.lower() for part in path.relative_to(files).parts[:-1]}
-            if path.is_file() and (MODULE_FILE.search(path.name) or folders & MODULE_FOLDERS):
+            if path.is_file() and module_file(path.relative_to(files).parts):
                 found += [(str(path.relative_to(files)), module) for module in modules.find_modules([(path.name, path.read_bytes())])
                           if not modules.is_export_list(module)]
     return [(name, module) for name, module in found if module]
@@ -932,6 +937,20 @@ def links_between(found):
     return starts
 
 
+def module_functions(prepared, base):
+    """A prepared module's code as a program of its own, standing in at `base`, and its
+    functions, {address: body}, found from its starts."""
+    header = bytearray(0x100)
+    struct.pack_into(">I", header, 0, 0x100)
+    struct.pack_into(">I", header, 0x48, base)
+    struct.pack_into(">I", header, 0x90, len(prepared.code))
+    struct.pack_into(">I", header, 0xe0, base)
+    program = Program(bytes(header) + prepared.code)
+    functions = {}
+    add_starts(program, functions, prepared.starts)
+    return program, functions
+
+
 def emit_module(module, number, base, imports, out, exports, program_starts, counts, extra_starts=()):
     """Translates a run-time-loaded module's code into native functions, wherever it is
     loaded. Writes m<number>_*.c and returns the C for its entry in the module table, or
@@ -946,14 +965,7 @@ def emit_module(module, number, base, imports, out, exports, program_starts, cou
     except modules.Unsupported as reason:
         print(f"{module.name}: left to the interpreter, {reason}")
         return None
-    header = bytearray(0x100)
-    struct.pack_into(">I", header, 0, 0x100)
-    struct.pack_into(">I", header, 0x48, base)
-    struct.pack_into(">I", header, 0x90, len(prepared.code))
-    struct.pack_into(">I", header, 0xe0, base)
-    program = Program(bytes(header) + prepared.code)
-    functions = {}
-    add_starts(program, functions, prepared.starts)
+    program, functions = module_functions(prepared, base)
     prefix = f"m{number}"
     import_count = len(module.imports) + len(prepared.fixed_calls) + len(prepared.linked_calls)
     fixed = {imports + 4 * n: address for n, address in prepared.fixed_calls.items()}
@@ -1027,28 +1039,42 @@ def emit_module(module, number, base, imports, out, exports, program_starts, cou
 RSO_LAYOUT, REL_LAYOUT = (0x08, 0x0c), (0x0c, 0x10)
 
 
-def write_modules(found, out, exports, program_starts, module_counts=None):
-    """Every module the title loads at run time as native code, where it can be prepared.
-    `module_counts` is {module name: {offset: runs}} when building in two tiers."""
-    prefixes = []
+def place_modules(found, discovered=None):
+    """Each module the title loads, where the build puts it: (number, module, base, imports,
+    extra starts, why). Its code stands in at `base` and its import stand-ins at `imports`,
+    which is None, with the reason in `why`, when its code section can't be told. The extra
+    starts are code offsets other modules branch or point to, and code the interpreter ran
+    in earlier runs, from `discovered`, {module name: {offset}}."""
     base = MODULE_BASE
     between = links_between(found)
     for number, (_, module) in enumerate(found):
-        counts = None if module_counts is None else module_counts.get(module.name, {})
-        extra = between.get(module.module_id, ()) if module.kind == "rel" else ()
+        extra = set(between.get(module.module_id, ()) if module.kind == "rel" else ())
+        extra |= (discovered or {}).get(module.name, set())
         try:
-            imports = module_imports_at(module, base)  # Finds the code section, which can't always be told.
+            imports, why = module_imports_at(module, base), None  # Finds the code section, which can't always be told.
         except modules.Unsupported as reason:
-            print(f"{module.name}: left to the interpreter, {reason}")
-            imports, prefix = base, None
-        else:
-            prefix = emit_module(module, number, base, imports, out, exports, program_starts, counts, extra)
+            imports, why = None, reason
+        yield number, module, base, imports, extra, why
         # Room for every import stand-in: the module's own, and one per program or module
         # function it branches to, which is at most one per relocation.
         stand_ins = len(module.imports) + len(module.fixed) + len(module.external)
-        base = align_up(imports + 4 * stand_ins, MODULE_ALIGN) + MODULE_ALIGN
+        base = align_up((base if imports is None else imports) + 4 * stand_ins, MODULE_ALIGN) + MODULE_ALIGN
         if base >= 0xfff00000:
             raise SystemExit("the modules' code doesn't fit in the stand-in space")
+
+
+def write_modules(found, out, exports, program_starts, module_counts=None, discovered=None):
+    """Every module the title loads at run time as native code, where it can be prepared.
+    `module_counts` is {module name: {offset: runs}} when building in two tiers, and
+    `discovered` is {module name: {offset}}, code the interpreter ran in earlier runs."""
+    prefixes = []
+    for number, module, base, imports, extra, why in place_modules(found, discovered):
+        counts = None if module_counts is None else module_counts.get(module.name, {})
+        if why is not None:
+            print(f"{module.name}: left to the interpreter, {why}")
+            prefix = None
+        else:
+            prefix = emit_module(module, number, base, imports, out, exports, program_starts, counts, extra)
         if prefix is None:
             for stale in out.glob(f"m{number}_*"):
                 stale.unlink()
@@ -1193,8 +1219,12 @@ def main():
                     and entry[0] not in board}
     REPLACED.update(replaced)
     IDLE_LOOPS.update(idle_loops)
+    discovered_in_modules = {}  # {module name: {offset}}: module code the interpreter ran.
     for path in option_values("--discovered"):
-        add_starts(program, functions, read_starts(Path(path)))
+        in_program, in_modules = read_places(Path(path))
+        add_starts(program, functions, in_program)
+        for name, offsets in in_modules.items():
+            discovered_in_modules.setdefault(name, set()).update(offsets)
     (out / "game.c").unlink(missing_ok=True)  # Written by earlier versions, before titles were libraries.
     # After resolving, as finding a function can depend on counting its neighbours.
     if "--all-code" in sys.argv:
@@ -1234,7 +1264,7 @@ def main():
     print(f"{len(addresses)} functions in {len(written)} files" +
           (f", {fast_count} compiled for speed and {len(addresses) - fast_count} quickly" if counting else ""))
     print("not yet translated:", unknown.most_common(40))
-    module_count = write_modules(found, out, exports, starts, module_counts)
+    module_count = write_modules(found, out, exports, starts, module_counts, discovered_in_modules)
     apploader = emit_apploader(dol.parent, out, program)
     write_if_changed(out / "title.c", title_description(dol.read_bytes(), discs.title(dol.parent.parent), values,
                                                         len(addresses), module_count, apploader, counting))

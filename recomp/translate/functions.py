@@ -131,11 +131,21 @@ def add_starts(program, functions, starts):
         pending += calls | tails
 
 
-def read_starts(path):
-    """Addresses from a file, one in hex per line. A missing file gives none."""
+def read_places(path):
+    """Places in a file, one in hex per line: the program's addresses, {address}, and code in
+    modules loaded at run time, {module name: {offset}}, from lines of <name>+<offset>, as a
+    module can be loaded anywhere. A missing file gives none."""
+    program, in_modules = set(), {}
     if not path.exists():
-        return set()
-    return {int(line, 16) for line in path.read_text().split() if line}
+        return program, in_modules
+    for line in path.read_text().splitlines():
+        place = line.strip()
+        if "+" in place:
+            name, offset = place.rsplit("+", 1)
+            in_modules.setdefault(name, set()).add(int(offset, 16))
+        elif place:
+            program.add(int(place, 16))
+    return program, in_modules
 
 
 def add_unreached_code(program, functions):

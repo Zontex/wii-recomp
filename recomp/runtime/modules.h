@@ -52,5 +52,9 @@ static inline uint32_t module_branch_target(uint32_t at) {
 // module, which is then checked and its functions made ready, and 0 if not.
 int modules_bind(uint32_t address);
 
+// The bound module whose code holds `address`: its name, and how far into its code the
+// address is, which holds wherever the module is loaded. Returns 0 if no bound module has it.
+int modules_place(uint32_t address, const char **name, uint32_t *offset);
+
 // Lets dispatch run a module function at an address only known at run time.
 void dispatch_register(uint32_t address, GuestFunction run);
