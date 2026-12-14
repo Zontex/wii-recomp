@@ -21,7 +21,7 @@ Statuses:
 
 | Area | Done | Partial | Missing | Unknown | On demand | Not needed | Total |
 |---|---|---|---|---|---|---|---|
-| 1. CPU | 73 | 21 | 5 | 1 | 4 | 16 | 120 |
+| 1. CPU | 74 | 20 | 5 | 1 | 4 | 16 | 120 |
 | 2. Graphics commands and registers | 65 | 22 | 4 | 0 | 9 | 10 | 110 |
 | 3. TEV and pixel features | 51 | 20 | 1 | 0 | 3 | 1 | 76 |
 | 4. Vertex and texture | 50 | 10 | 0 | 3 | 1 | 2 | 66 |
@@ -29,25 +29,24 @@ Statuses:
 | 6. Audio microcodes | 21 | 2 | 12 | 0 | 5 | 1 | 41 |
 | 7. IOS | 36 | 18 | 2 | 0 | 8 | 5 | 69 |
 | 8. Controllers | 50 | 8 | 3 | 0 | 6 | 2 | 69 |
-| **All** | **385** | **110** | **31** | **4** | **41** | **48** | **619** |
+| **All** | **386** | **109** | **31** | **4** | **41** | **48** | **619** |
 
 ## Biggest gaps
 
 Ordered by how likely a real game is to hit them.
 
-1. **`.rel` modules aren't translated ahead of time** (`cpu.code_loaded_at_run_time_rel_oslink`). Only `.rso` modules are. A `.rel` runs under the interpreter until the next build translates what it reached. Many commercial games keep most of their code in `.rel` modules.
-2. **Disc images are read only in this project's own format** (`hw.disc_image_files_iso_wbfs_rvz`). ISO, WBFS and RVZ need extracting first.
-3. **ES and DI answer errors to some of what a Wii does** (`ios.identify_ticket_tmd_verify`, `ios.getlength_seek_readdvd`, `ios.openpartition_with_tmd_0x93_0x94`, `ios.encrypt_decrypt`). Launching works between the Wii Menu, a disc and any channel built for the console; a title without native code is refused (`ios.launch_untranslated_title`).
-4. **The Zelda family's audio program hasn't been checked against the real one** (`audio.zelda_*`). AX in every version has a C version, equal to the real program on Mario Kart Wii; any program without one runs on the interpreter. The Zelda family's C version, which Super Mario Galaxy 2 uses, follows Dolphin's but has no recording to be compared with yet, and Galaxy 2 reports four mix buffers it doesn't know.
-5. **`setjmp`, C++ exceptions and fibers are at risk** (`cpu.bclr`). `blr` is a host `return`, so code that switches stacks leaves the host stack out of step.
-6. **Self-modifying code** (`cpu.self_modifying_code_icbi`). `icbi` is a no-op, so translated code is never replaced.
-7. **Video interface registers are only stored** (`hw.*` in VI). No beam position, interlace, PAL or 480p modes.
-8. **No GameCube controllers for Wii games** (`hw.gc_controller_wheel_keyboard_dance_mat`). Every port answers that nothing is plugged in. A GameCube game, in GameCube mode, has one in port 1.
-9. **No remote speaker** (`ctl.speaker`, `audio.axwii_wii_remote_speaker_output`). Covered by the controllers stage of `ROADMAP.md`.
-10. **Floating-point status flags aren't worked out from arithmetic** (`cpu.status_flags_fprf_fr_fi_fx_and_others`). Only the game's own writes change them.
-11. **No guest exceptions or memory mapping** (`cpu.program_trap_illegal`, `cpu.dsi_isi`, `cpu.game_defined_bat_maps`, `cpu.page_tables_segment_registers`).
-12. **Copy filters are partly followed** (`pixel.copy_*`, `pixel.gamma_on_xfb_copy_1_0_1_7_2_2`). Copies in memory follow the vertical filter, its clamps, gamma and YUV, but the card's copy drawn as a texture has none of them, and Y scale, anti-aliasing and field copies are missing.
-13. **The bounding box needs Vulkan** (`pixel.bounding_box`). OpenGL has no shaders that write memory, so it keeps the values the game set.
+1. **Disc images are read only in this project's own format** (`hw.disc_image_files_iso_wbfs_rvz`). ISO, WBFS and RVZ need extracting first.
+2. **ES and DI answer errors to some of what a Wii does** (`ios.identify_ticket_tmd_verify`, `ios.getlength_seek_readdvd`, `ios.openpartition_with_tmd_0x93_0x94`, `ios.encrypt_decrypt`). Launching works between the Wii Menu, a disc and any channel built for the console; a title without native code is refused (`ios.launch_untranslated_title`).
+3. **The Zelda family's audio program hasn't been checked against the real one** (`audio.zelda_*`). AX in every version has a C version, equal to the real program on Mario Kart Wii; any program without one runs on the interpreter. The Zelda family's C version, which Super Mario Galaxy 2 uses, follows Dolphin's but has no recording to be compared with yet, and Galaxy 2 reports four mix buffers it doesn't know.
+4. **`setjmp`, C++ exceptions and fibers are at risk** (`cpu.bclr`). `blr` is a host `return`, so code that switches stacks leaves the host stack out of step.
+5. **Self-modifying code** (`cpu.self_modifying_code_icbi`). `icbi` is a no-op, so translated code is never replaced.
+6. **Video interface registers are only stored** (`hw.*` in VI). No beam position, interlace, PAL or 480p modes.
+7. **No GameCube controllers for Wii games** (`hw.gc_controller_wheel_keyboard_dance_mat`). Every port answers that nothing is plugged in. A GameCube game, in GameCube mode, has one in port 1.
+8. **No remote speaker** (`ctl.speaker`, `audio.axwii_wii_remote_speaker_output`). Covered by the controllers stage of `ROADMAP.md`.
+9. **Floating-point status flags aren't worked out from arithmetic** (`cpu.status_flags_fprf_fr_fi_fx_and_others`). Only the game's own writes change them.
+10. **No guest exceptions or memory mapping** (`cpu.program_trap_illegal`, `cpu.dsi_isi`, `cpu.game_defined_bat_maps`, `cpu.page_tables_segment_registers`).
+11. **Copy filters are partly followed** (`pixel.copy_*`, `pixel.gamma_on_xfb_copy_1_0_1_7_2_2`). Copies in memory follow the vertical filter, its clamps, gamma and YUV, but the card's copy drawn as a texture has none of them, and Y scale, anti-aliasing and field copies are missing.
+12. **The bounding box needs Vulkan** (`pixel.bounding_box`). OpenGL has no shaders that write memory, so it keeps the values the game set.
 
 ## Regressions
 
@@ -87,7 +86,7 @@ Dolphin lists 223 instruction handlers in `Interpreter_Tables.cpp`. Every one is
 | `cpu.rfi` | `rfi` | partial | `translate/emit.py:474` | Copies SRR1 whole. Exception entry and return is handled by `threads.c`, not by this path. |
 | `cpu.sc` | `sc` | done | `runtime/processor.c` | A handler that only syncs, as the SDK installs at 0xC00, has nothing to do here, which is checked on every call. Any other handler is reported. |
 | `cpu.tw_twi` | `tw twi` | done | `translate/emit.py:228`, `runtime/interp.c:57`, `runtime/processor.c:43` | Conditions are evaluated and a trap that fires is reported. It isn't delivered, as a retail handler only reports an assert and halts. |
-| `cpu.code_loaded_at_run_time_rel_oslink` | Code loaded at run time (`.rel`, `OSLink`) | partial | `translate/modules.py`, `runtime/modules.c:79`, `runtime/dispatch.c:81-97` | `.rso` modules are translated ahead of time and bound after the game links them. `.rel` runs under the interpreter, and the addresses it reaches are translated on the next build. |
+| `cpu.code_loaded_at_run_time_rel_oslink` | Code loaded at run time (`.rel`, `OSLink`) | done | `translate/modules.py`, `runtime/modules.c:79`, `runtime/dispatch.c:81-97` | `.rso` and `.rel` modules are translated ahead of time and bound after the game links them, including `.rel` modules that link against each other. A module with a relocation type other than `ADDR32`, `ADDR16`, `LO`, `HI`, `HA` and `REL24` is left to the interpreter. Mario Kart Wii's and Super Mario Galaxy 2's modules use only `ADDR32`, `LO`, `HA` and `REL24` (counted 2026-12-14). |
 | `cpu.self_modifying_code_icbi` | Self-modifying code, `icbi` | missing | `translate/emit.py:111` | `icbi` is a no-op, so translated code is never invalidated. The interpreter reads memory fresh. |
 | `cpu.unknown_instruction_in_reachable_code` | Unknown instruction in reachable code | done | `runtime/dispatch.c:14` | Stops with its name, which is the right failure. |
 
