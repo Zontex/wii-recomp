@@ -510,7 +510,7 @@ def environment(run_folder, saves, options_env=(), fresh_title_data=False, base=
                WII_RECOMP_REMOTE_SLOTS=str(run_folder / "remotes.txt"), WII_RECOMP_CONTROL=str(run_folder / "control"),
                WII_RECOMP_ACTIVITY="1", WII_RECOMP_FPS_LOG="1")
     env.setdefault("WII_RECOMP_REMOTES", "simulated")  # Leave the user's real remotes alone.
-    moltenvk = "/usr/local/etc/vulkan/icd.d/MoltenVK_icd.json"
+    moltenvk = ("/opt/homebrew" if platform.machine() == "arm64" else "/usr/local") + "/etc/vulkan/icd.d/MoltenVK_icd.json"  # Homebrew: Apple Silicon or Intel.
     if sys.platform == "darwin" and os.path.exists(moltenvk):
         env.setdefault("VK_DRIVER_FILES", moltenvk)
     if fresh_title_data:

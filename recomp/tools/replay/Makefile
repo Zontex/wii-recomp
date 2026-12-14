@@ -6,8 +6,10 @@ BUILD ?= build
 RUNTIME = ../../runtime
 GX_SOURCES = debug gaps guest_memory memory_watch gx_backend gx_copy gx_draw gx_efb gx_encode gx_fifo gx_record gx_inspect gx_light gx_shader gx_tev gx_texture gx_transform gx_vertex gx_vulkan gx_vulkan_device gx_vulkan_pipeline gx_vulkan_window timeline dff
 
-CFLAGS = -O2 -w -fno-strict-aliasing -fwrapv -fsigned-char -ffp-contract=off -I$(RUNTIME) -I/usr/local/include -DGX_WITH_VULKAN
-LDLIBS = -L/usr/local/lib -lglfw -lz -lm -lpthread
+# Installed libraries: Homebrew keeps them in /opt/homebrew on an Apple Silicon Mac.
+LOCAL := $(if $(filter Darwin-arm64,$(shell uname -s)-$(shell uname -m)),/opt/homebrew,/usr/local)
+CFLAGS = -O2 -w -fno-strict-aliasing -fwrapv -fsigned-char -ffp-contract=off -I$(RUNTIME) -I$(LOCAL)/include -DGX_WITH_VULKAN
+LDLIBS = -L$(LOCAL)/lib -lglfw -lz -lm -lpthread
 ifneq ($(VULKAN_SDK),)
 CFLAGS += -I$(VULKAN_SDK)/include
 LDLIBS += -L$(VULKAN_SDK)/lib -Wl,-rpath,$(VULKAN_SDK)/lib

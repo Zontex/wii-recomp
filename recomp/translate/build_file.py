@@ -13,6 +13,7 @@ holding the Vulkan libraries and headers, if they aren't installed system-wide.
 """
 import hashlib
 import os
+import platform as _platform
 import re
 import sys
 from glob import glob
@@ -24,8 +25,11 @@ WINDOWS = sys.platform == "win32"
 # in its usual place. Its libraries and headers are in that one folder.
 MSYS2 = Path(os.environ.get("MSYS2_ROOT", "C:/msys64")) / "clang64"
 CLANG = (MSYS2 / "bin/clang.exe").as_posix() if WINDOWS else "clang"
+# Where installed libraries and headers are: Homebrew keeps them in /opt/homebrew on an
+# Apple Silicon Mac and in /usr/local on an Intel one; Linux builds its own in /usr/local.
+LOCAL = "/opt/homebrew" if sys.platform == "darwin" and _platform.machine() == "arm64" else "/usr/local"
 # Arm's C leaves char unsigned and merges multiply-adds, both unlike the Intel Mac.
-FLAGS = "-w -fno-strict-aliasing -fwrapv -fsigned-char -ffp-contract=off " + ("-I../runtime/win" if WINDOWS else "-I/usr/local/include") + (f" -I{VULKAN_SDK}/include" if VULKAN_SDK else "")
+FLAGS = "-w -fno-strict-aliasing -fwrapv -fsigned-char -ffp-contract=off " + ("-I../runtime/win" if WINDOWS else f"-I{LOCAL}/include") + (f" -I{VULKAN_SDK}/include" if VULKAN_SDK else "")
 GAME_OPTIMIZATION = "-O2"
 # The quick tier (emit.py --profile): code that hasn't run in a profiled session yet. It
 # used to be -O0, five times quicker to compile, but code first run in play (a match, a
@@ -33,14 +37,13 @@ GAME_OPTIMIZATION = "-O2"
 # fell to 50 fps. At -O2 a whole game builds in about half a minute on a desktop.
 QUICK_OPTIMIZATION = "-O2"
 RUNTIME_OPTIMIZATION = "-O3"
-import platform as _platform
 if WINDOWS or (sys.platform == "linux" and _platform.machine() == "x86_64"):
     FLAGS += " -march=x86-64-v3"  # AVX2 and FMA-capable processors: Haswell and Zen onwards.
 if WINDOWS:
     FLAGS += " -D_FILE_OFFSET_BITS=64"  # mingw-w64 keeps off_t and struct stat at 32 bits otherwise: a .wrd over 2 GB fails stat, and fseeko past 2 GB fails.
 if sys.platform == "linux" and os.uname().machine == "aarch64":
     FLAGS += " -mcpu=cortex-a76"  # The Raspberry Pi 5.
-COMMON_LINK_FLAGS = "-L/usr/local/lib -lglfw -lm -lpthread"
+COMMON_LINK_FLAGS = f"-L{LOCAL}/lib -lglfw -lm -lpthread"
 VULKAN_LINK_FLAGS = (f"-L{VULKAN_SDK}/lib -Wl,-rpath,{VULKAN_SDK}/lib " if VULKAN_SDK else "") + "-lvulkan"
 SHADERC = "shaderc" if sys.platform == "linux" else "shaderc_shared"  # Debian's name for it.
 VULKAN_LINK_FLAGS += f" -l{SHADERC}"
@@ -70,10 +73,10 @@ POSIX_NETWORK_SOURCES = ["net_ip.c", "net_ssl.c", "net_routes.c"]
 # Real Wii Remotes: IOKit's HID on the Mac, Bluetooth sockets and the kernel's HID on Linux (remote_link.h).
 REMOTE_SOURCES = {"darwin": ["remote_link_mac.c"], "linux": ["remote_link_linux.c", "remote_link_hidraw.c"], "win32": ["remote_link_win.c"]}
 BACKEND_SOURCES = {"opengl": ["gx_gl.c"], "vulkan": ["gx_vulkan.c", "gx_vulkan_device.c", "gx_vulkan_pipeline.c", "gx_vulkan_window.c"]}
-LIBRARY_FOLDERS = ["/usr/local/lib", "/usr/lib", "/usr/lib/aarch64-linux-gnu"] + ([f"{VULKAN_SDK}/lib"] if VULKAN_SDK else [])
+LIBRARY_FOLDERS = [f"{LOCAL}/lib", "/usr/lib", "/usr/lib/aarch64-linux-gnu"] + ([f"{VULKAN_SDK}/lib"] if VULKAN_SDK else [])
 # SDL3 reads Switch and other controllers (runtime/pads.c). On a Mac it's Homebrew's; on
 # Linux, recomp/tools/sdl3_setup.sh builds it into /usr/local, or ~/.local without root.
-SDL3_PREFIXES = [os.environ.get("SDL3_PREFIX"), "/usr/local", str(Path.home() / ".local"), "/usr"]
+SDL3_PREFIXES = [os.environ.get("SDL3_PREFIX"), LOCAL, str(Path.home() / ".local"), "/usr"]
 
 
 def sdl3_flags():

@@ -5,10 +5,11 @@ perf_run.py [--seconds 170] [--renderer vulkan] [--nand FOLDER] [--env KEY=VALUE
 
 The Wii storage folder comes from --nand or WII_RECOMP_NAND, and is optional.
 """
-import argparse, os, re, shutil, subprocess, tempfile, time
+import argparse, os, platform, re, shutil, subprocess, tempfile, time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-MOLTENVK = "/usr/local/etc/vulkan/icd.d/MoltenVK_icd.json"
+# Homebrew's MoltenVK: /opt/homebrew on an Apple Silicon Mac, /usr/local on an Intel one.
+MOLTENVK = ("/opt/homebrew" if platform.machine() == "arm64" else "/usr/local") + "/etc/vulkan/icd.d/MoltenVK_icd.json"
 LOADING_SECONDS = 30
 
 
@@ -42,8 +43,9 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         saves = os.path.join(folder, "saves")
         shutil.copytree("recomp/build/saves", saves)
-        env = dict(os.environ, WII_RECOMP_RENDERER=options.renderer, WII_RECOMP_ACTIVITY="1", WII_RECOMP_SAVES=saves,
-                   VK_DRIVER_FILES=MOLTENVK)
+        env = dict(os.environ, WII_RECOMP_RENDERER=options.renderer, WII_RECOMP_ACTIVITY="1", WII_RECOMP_SAVES=saves)
+        if os.path.exists(MOLTENVK):
+            env["VK_DRIVER_FILES"] = MOLTENVK
         if options.wav:
             env["WII_RECOMP_AUDIO_WAV"] = options.wav
         env.update(pair.split("=", 1) for pair in options.env)

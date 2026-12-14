@@ -10,7 +10,10 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 RUNTIME = HERE.parent / "recomp/runtime"
-FLAGS = ["-w", "-O1", "-fwrapv", f"-I{RUNTIME}", f"-I{HERE}", "-I/usr/local/include", "-lm"]
+sys.path.insert(0, str(HERE.parent / "recomp/translate"))
+from build_file import LOCAL  # noqa: E402  Where installed headers are, such as SDL3's.
+
+FLAGS = ["-w", "-O1", "-fwrapv", f"-I{RUNTIME}", f"-I{HERE}", f"-I{LOCAL}/include", "-lm"]
 
 
 @unittest.skipUnless(shutil.which("clang"), "needs clang")

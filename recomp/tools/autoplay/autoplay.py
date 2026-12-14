@@ -43,6 +43,7 @@ import argparse
 import importlib.util
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -54,7 +55,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.dirname(HERE))
 import machine_state  # noqa: E402
-MOLTENVK = "/usr/local/etc/vulkan/icd.d/MoltenVK_icd.json"
+# Homebrew's MoltenVK: /opt/homebrew on an Apple Silicon Mac, /usr/local on an Intel one.
+MOLTENVK = ("/opt/homebrew" if platform.machine() == "arm64" else "/usr/local") + "/etc/vulkan/icd.d/MoltenVK_icd.json"
 MENU_TITLE = "00000001-00000002"  # The Wii Menu's title ID names its sessions' folder.
 
 
